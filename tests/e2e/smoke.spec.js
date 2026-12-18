@@ -14,7 +14,7 @@ test('page loads with no console errors and no requests to other origins', async
   });
 
   await page.goto('./');
-  await expect(page.locator('h1')).toHaveText('print-costing');
+  await expect(page.locator('#main h1')).toHaveText('New quote');
   await expect(page.getByTestId('app-version')).toHaveText(/^v\d+\.\d+\.\d+/);
   // CSP meta is present in the built page (ARCHITECTURE §8)
   await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute('content', /connect-src 'self'/);
