@@ -40,6 +40,8 @@ export default [
       { group: ['**/engine/**', '**/ui/**', '**/ocr/**', '**/export/**', 'tesseract.js', 'jspdf'], message: 'storage/ may use dexie and log only.' },
     ]),
   },
+  // SEC-04 #4: imported data is never evaluated as code.
+  { files: ['src/storage/**'], rules: { 'no-eval': 'error', 'no-implied-eval': 'error', 'no-new-func': 'error' } },
   {
     files: ['src/export/**'],
     rules: boundary([
