@@ -1,0 +1,20 @@
+Filament Model Support Purged Tower Total
+1        61.11m 456m 005m 029m 6601Tm
+
+185219 1381g 014g 088g 200.04g
+
+m2       071m 000m 023m 001m 09m
+215g 000g 071g 004g 290g
+
+Total       6182m 456m 028m 030m 6696m
+187379 1381g 084g 092g 20294g
+
+Total cost: 3.24
+
+Time Estimation
+
+Plate 1                                 4h15m
+
+Plate 2                                     4h10m
+
+Total                              8h25m
