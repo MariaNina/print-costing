@@ -1,0 +1,45 @@
+{
+  "name": "print-costing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline 3D-print quote calculator (static site, no server).",
+  "scripts": {
+    "postinstall": "node scripts/copy-ocr-assets.mjs",
+    "copy:ocr": "node scripts/copy-ocr-assets.mjs",
+    "prebuild": "node scripts/copy-ocr-assets.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "zip:local": "node scripts/make-local-zip.mjs",
+    "package": "npm run build && npm run zip:local"
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
+    "decimal.js": "10.6.0",
+    "dexie": "4.4.7",
+    "jspdf": "4.2.1",
+    "sweetalert2": "11.26.28",
+    "tesseract.js": "7.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
+    "autoprefixer": "10.7.1",
+    "daisyui": "4.12.24",
+    "eslint": "10.17.0",
+    "fake-indexeddb": "6.2.9",
+    "globals": "17.15.0",
+    "postcss": "8.5.35",
+    "tailwindcss": "3.4.19",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  },
+  "allowScripts": {
+    "core-js": false,
+    "tesseract.js": false
+  }
+}

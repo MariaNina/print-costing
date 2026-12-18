@@ -1,0 +1,35 @@
+# dependencies and build output
+node_modules/
+dist/
+release/
+*.zip
+public/ocr/
+
+# test output
+test-results/
+playwright-report/
+coverage/
+*.har
+
+# user data / exports / logs (SEC-001 SEC-09) — never commit real prices or quotes
+exports/
+logs/
+print-costing-*.json
+print-costing-log-*.txt
+*.log
+!tests/fixtures/**
+
+# secrets and local overrides
+.env*
+*.local
+*.pem
+*.p12
+*.pfx
+
+# tools and OS
+.serena/
+.vscode/
+.idea/
+_setup/
+Thumbs.db
+.DS_Store

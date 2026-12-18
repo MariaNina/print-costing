@@ -1,0 +1,2 @@
+// Screen placeholder (FE).
+export {};

@@ -1,0 +1,7 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Brand tint (DESIGN_SPEC §5), Sukat3D */
+[data-theme='sukat'] { --brand-tint: #f0fdfa; }
+[data-theme='sukat-dark'] { --brand-tint: #042f2e; }
