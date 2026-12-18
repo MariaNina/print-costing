@@ -31,6 +31,13 @@ _Last updated: 2026-12-19 00:10 (UTC+08)_
 ## Change Log
 <!-- Newest first. One entry per change set / commit / push. -->
 
+### 2026-12-19 00:35 — SCR-002: OCR extraction module (Gary, SCR-002)
+- **Commit:** this commit on `feature/SCR-002-ocr-extraction` · pushed: yes (PR to `main`, not merged)
+- **Changed:** `src/ocr/`: intake (PNG/JPEG by magic bytes, 15 MB, 8000 px / 40 MP from the file header, picker/drop/paste helpers), pure-JS preprocessing (trim border, theme detect, Lanczos-3 2×/3×, invert, normalise, threshold, 4000 px cap) run in `preprocess.worker.js` (OffscreenCanvas), tesseract.js client with same-origin worker/core/model, 3-variant voting with early exit, layout parser + arithmetic decoding, REQ-009 checks (0.05 g; 1 min per plate, D-007), per-field confidence with blank-and-flag (AC-006), 20 s timeout and cancel. Tests: unit (parser, time parser, checks, intake, preprocess, options), real OCR in Node on the 3 samples + blurred/cropped/light/non-slicer variants, Playwright OCR in Chromium on the built page.
+- **Why:** REQ-004–010, REQ-042, REQ-045; AC-001, AC-006; SEC-001 SEC-03/SEC-17.
+- **Files:** `src/ocr/*`, `tests/unit/ocr/*`, `tests/e2e/ocr.spec.js`, `tests/e2e/harness/ocr-harness.js`, `tests/helpers/{png,ocr-node}.js`, `tests/fixtures/ocr/*` (3 sample PNGs, recorded OCR text, expected values).
+- **Notes:** 32/32 expected values read on samples 01–03 (sample-03 Total time amber: one variant read `3h3m`, plate sum picks `3h30m`). Chromium: ~1.3–1.8 s per image warm, engine+model warm-up ~0.5 s. Lint 0; Vitest 118 passed / 0 failed / 0 skipped; Playwright 2 passed / 0 failed / 0 skipped. Time strings use the internal `src/ocr/timeParser.js` until the engine's `parseDuration` lands (unify in INT-002). OCR is not wired into a screen yet (FE).
+
 ### 2026-12-19 00:10 — OPS-002: project scaffold (Eren, OPS-002)
 - **Commit:** `9698d15` (main) · pushed: no (no remote yet)
 - **Changed:** full scaffold per ARCHITECTURE §3: Vite + Tailwind/DaisyUI Sukat3D theme, deps, placeholder modules, ESLint boundaries, Vitest + Playwright smoke tests, CSP meta, SW stub, .gitignore/.gitattributes, ci.yml + release.yml (from DEVOPS_PLAN), run.bat + serve.cjs, make-local-zip.
