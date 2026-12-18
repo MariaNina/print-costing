@@ -3,7 +3,7 @@
 > Single source of truth for status, plan and history. Read this before resuming work.
 
 ## Current Status
-_Last updated: 2026-12-19 00:10 (UTC+08)_
+_Last updated: 2026-12-19 16:40 (UTC+08)_
 
 - **Phase:** Phase 4 Build — scaffold in place (OPS-002 part 1)
 - **State:** Scaffold builds and passes lint, Vitest (2/2), Playwright Chromium (1/1) and `npm run package`. Modules are empty placeholders for their owners. CI/Release workflows written but never run (no GitHub repo yet).
@@ -30,6 +30,12 @@ _Last updated: 2026-12-19 00:10 (UTC+08)_
 
 ## Change Log
 <!-- Newest first. One entry per change set / commit / push. -->
+
+### 2026-12-19 16:40 — API-002: costing engine (Squidward, API-002)
+- **Commit:** `b5280c6` on `feature/API-002-costing-engine` · pushed: yes · PR: https://github.com/MariaNina/print-costing/pull/1 (open, not merged)
+- **Changed:** `src/engine/` costing.js, validate.js, duration.js, settings.js, decimal.js, index.js (343 lines); `tests/unit/engine.test.js`.
+- **Why:** pure costing engine per API_CONTRACT v1.1.0 (D-007, D-008: slot useRefill, net profit for direct/e-commerce, 0 g slots ignored for power, plate-time tolerance 1 min/plate).
+- **Notes:** lint 0 problems; Vitest 88 passed / 0 failed / 0 skipped; Playwright Chromium 1 passed / 0 failed / 0 skipped. ENGINE_VERSION 1.1.0. Serena not reachable from the cloud clone.
 
 ### 2026-12-19 00:10 — OPS-002: project scaffold (Eren, OPS-002)
 - **Commit:** `9698d15` (main) · pushed: no (no remote yet)
