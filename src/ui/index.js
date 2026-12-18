@@ -1,2 +1,5 @@
-// Placeholder public entry for src/ui (filled by its owner; see ARCHITECTURE §3).
-export {};
+// Public entry for src/ui.
+export { renderRoute, renderStepBar, setActiveNav } from './shell.js';
+export { mountLogPanel } from './components/log-panel.js';
+export { toast, Popup, Swal } from './components/toasts.js';
+export * as theme from './theme.js';

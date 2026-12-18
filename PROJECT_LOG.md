@@ -31,6 +31,13 @@ _Last updated: 2026-12-19 00:10 (UTC+08)_
 ## Change Log
 <!-- Newest first. One entry per change set / commit / push. -->
 
+### 2026-12-19 (UTC+08) — FE-001: app shell and Sukat3D theme (Patrick, FE-001)
+- **Commit:** this commit on `feature/FE-001-app-shell` · pushed: yes (PR, not merged)
+- **Changed:** Sukat3D header + logo; nav Quote / History / Settings (top nav ≥768 px, bottom tab bar on phones, header nav on short landscape phones); hash router (`#/new|review|details|result|history|history/<id>|settings`, unknown → `#/new`) with placeholder views; quote step bar (DaisyUI steps ≥640 px, "Step N of 4" + progress below); light/dark theme (system setting first, header toggle saved in localStorage `print-costing.theme`); in-memory logger (`log.info/warn/error`) + collapsible Activity panel; SweetAlert2 `toast()`/`Popup` per DESIGN_SPEC §6.8; uncaught errors logged + error toast; safe areas, 44 px touch targets on phones/coarse pointers, reduced motion, content cap 90rem (root 17/18 px at 1920/2560).
+- **Why:** REQ-001/003/038/040/041/048 — base every screen plugs into.
+- **Files:** index.html, src/main.js, src/app/{router,index}.js, src/ui/{shell,theme,index}.js, src/ui/components/{log-panel,toasts}.js, src/ui/styles/main.css, src/log/{logger,index}.js, tests/unit/{router,theme,logger}.test.js, tests/e2e/shell.spec.js, tests/e2e/smoke.spec.js (heading text).
+- **Notes:** lint 0 problems; Vitest 43 passed / 0 failed / 0 skipped; Playwright Chromium 21 passed / 0 failed / 0 skipped (PW_CHROMIUM_PATH). Open: theme kept in localStorage per brief (DESIGN_SPEC §5 says IndexedDB settings — move when storage lands); logger is in-memory only (IndexedDB store, download/clear/filter are the log owner's); Edge + 125/150% zoom not tested here (Linux container).
+
 ### 2026-12-19 00:10 — OPS-002: project scaffold (Eren, OPS-002)
 - **Commit:** `9698d15` (main) · pushed: no (no remote yet)
 - **Changed:** full scaffold per ARCHITECTURE §3: Vite + Tailwind/DaisyUI Sukat3D theme, deps, placeholder modules, ESLint boundaries, Vitest + Playwright smoke tests, CSP meta, SW stub, .gitignore/.gitattributes, ci.yml + release.yml (from DEVOPS_PLAN), run.bat + serve.cjs, make-local-zip.
