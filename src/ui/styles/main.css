@@ -66,3 +66,12 @@ body { -webkit-tap-highlight-color: transparent; }
     scroll-behavior: auto !important;
   }
 }
+
+/* Settings / History (UX-003): accordion chevron, saved pulse, sticky phone search */
+details[open] > summary .acc-chev svg { transform: rotate(180deg); }
+.acc-chev svg { transition: transform 0.15s ease-out; }
+.saved-pulse { animation: saved-pulse 0.9s ease-out 1; }
+@keyframes saved-pulse {
+  0% { opacity: 0.35; }
+  100% { opacity: 1; }
+}
