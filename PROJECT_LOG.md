@@ -31,6 +31,12 @@ _Last updated: 2026-12-19 16:40 (UTC+08)_
 ## Change Log
 <!-- Newest first. One entry per change set / commit / push. -->
 
+### 2026-12-19 21:20 — INT-002: app glue (Plankton, INT-002)
+- **Commit:** `b0e385e` on `feature/INT-002-app-glue` · pushed: yes · PR: see GitHub (open, not merged)
+- **Changed:** new `src/app/settings-adapter.js` (toEngineSettings, toStoragePricingPatch, toEngineInput, material id helpers); `src/ocr/timeParser.js` delegates to engine `parseDuration`; `src/engine/decimal.js` money() exact via toFixed; `src/ocr/extract.js` capCandidates (MAX_COMBOS 4096) for row and time solves; tests in `tests/unit/app/`, engine, OCR parser/timeParser.
+- **Why:** review carry-overs from API-002, DB-002 and SCR-002 assigned to INT-002.
+- **Notes:** lint 0 problems; Vitest 304 passed / 0 failed / 0 skipped. Storage seed defaults cost samples 01–03 exactly as EXPECTED.md (sample-01: ₱306.82 batch, ₱76.71/pc, ₱155/265/280/345). saveQuote already stores `draft.resolved` on main (tested) — nothing to change. Pending: log persistence waits for PR #4 (log module). `src/app/index.js` left untouched so PR #4 merges cleanly; the adapter is imported by path until then.
+
 ### 2026-12-19 13:20 — FE-001: review fixes for PR #4 (Patrick, FE-001)
 - **Commit:** (this commit) on `feature/FE-001-app-shell` · pushed: yes · PR: https://github.com/MariaNina/print-costing/pull/4 (open, not merged)
 - **Changed:** `src/app/router.js` (malformed `%` escape in `#/history/<id>` → unknown route → `#/new`, no URIError); `src/ui/theme.js` (`getLocalStorage()` safe getter, `onMediaChange()` with Safari < 14 `addListener` fallback); `src/main.js` (reads localStorage once via the safe getter; error toast throttled to 1 per 3 s, every error still logged); `src/ui/components/toasts.js` (`titleText` instead of HTML `title`, SEC-001 note on `Popup`, `throttleToast()`); `src/ui/shell.js` (`<progress>` `aria-hidden`); `index.html` (removed `aria-live` from log list). Tests: `tests/unit/router.test.js`, `tests/unit/theme.test.js`, new `tests/unit/toasts.test.js`, `tests/e2e/shell.spec.js` (+3 tests, +1 assertion).

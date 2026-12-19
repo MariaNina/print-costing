@@ -11,7 +11,10 @@ export function toDec(v) {
   return new Dec(s);
 }
 
-/** { exact, display } with display at `dp` decimals, half-up. */
-export const money = (d, dp = 2) => ({ exact: d.toString(), display: d.toFixed(dp, Dec.ROUND_HALF_UP) });
+/**
+ * { exact, display } with display at `dp` decimals, half-up. `exact` is the full value in plain
+ * notation: toFixed() never switches to exponent form (toString gives "1e-7" or "1e+21").
+ */
+export const money = (d, dp = 2) => ({ exact: d.toFixed(), display: d.toFixed(dp, Dec.ROUND_HALF_UP) });
 
 export const pct = (d) => d.div(100);
