@@ -37,6 +37,13 @@ _Last updated: 2026-12-19 16:40 (UTC+08)_
 - **Why:** review carry-overs from API-002, DB-002 and SCR-002 assigned to INT-002.
 - **Notes:** lint 0 problems; Vitest 304 passed / 0 failed / 0 skipped. Storage seed defaults cost samples 01–03 exactly as EXPECTED.md (sample-01: ₱306.82 batch, ₱76.71/pc, ₱155/265/280/345). saveQuote already stores `draft.resolved` on main (tested) — nothing to change. Pending: log persistence waits for PR #4 (log module). `src/app/index.js` left untouched so PR #4 merges cleanly; the adapter is imported by path until then.
 
+### 2026-12-19 13:20 — FE-001: review fixes for PR #4 (Patrick, FE-001)
+- **Commit:** (this commit) on `feature/FE-001-app-shell` · pushed: yes · PR: https://github.com/MariaNina/print-costing/pull/4 (open, not merged)
+- **Changed:** `src/app/router.js` (malformed `%` escape in `#/history/<id>` → unknown route → `#/new`, no URIError); `src/ui/theme.js` (`getLocalStorage()` safe getter, `onMediaChange()` with Safari < 14 `addListener` fallback); `src/main.js` (reads localStorage once via the safe getter; error toast throttled to 1 per 3 s, every error still logged); `src/ui/components/toasts.js` (`titleText` instead of HTML `title`, SEC-001 note on `Popup`, `throttleToast()`); `src/ui/shell.js` (`<progress>` `aria-hidden`); `index.html` (removed `aria-live` from log list). Tests: `tests/unit/router.test.js`, `tests/unit/theme.test.js`, new `tests/unit/toasts.test.js`, `tests/e2e/shell.spec.js` (+3 tests, +1 assertion).
+- **Why:** Mikasa's review on PR #4: blocking 1 (blank app on `#/history/%E0`), blocking 2 (boot stops when site data is blocked), non-blocking 3, 5, 6, 7, 8.
+- **Deferred:** item 4 (light flash for dark-theme users on first load): needs the DaisyUI dark palette duplicated under `prefers-color-scheme` in CSS; logged as a known item.
+- **Notes:** lint 0 problems; Vitest 16 files, 340 passed / 0 failed / 0 skipped (17 new; 15 of them fail on the pre-fix code). Playwright `shell.spec.js` Chromium 23 passed / 0 failed / 0 skipped, run locally against a manually started preview server with the installed Chromium 1243 (the configured webServer and browser build aren't available in this container); CI runs the full suite.
+
 ### 2026-12-19 16:40 — API-002: costing engine (Squidward, API-002)
 - **Commit:** `b5280c6` on `feature/API-002-costing-engine` · pushed: yes · PR: https://github.com/MariaNina/print-costing/pull/1 (open, not merged)
 - **Changed:** `src/engine/` costing.js, validate.js, duration.js, settings.js, decimal.js, index.js (343 lines); `tests/unit/engine.test.js`.
@@ -55,6 +62,13 @@ _Last updated: 2026-12-19 16:40 (UTC+08)_
 - **Why:** REQ-004–010, REQ-042, REQ-045; AC-001, AC-006; SEC-001 SEC-03/SEC-17.
 - **Files:** `src/ocr/*`, `tests/unit/ocr/*`, `tests/e2e/ocr.spec.js`, `tests/e2e/harness/ocr-harness.js`, `tests/helpers/{png,ocr-node}.js`, `tests/fixtures/ocr/*` (3 sample PNGs, recorded OCR text, expected values).
 - **Notes:** 32/32 expected values read on samples 01–03 (sample-03 Total time amber: one variant read `3h3m`, plate sum picks `3h30m`). Chromium: ~1.3–1.8 s per image warm, engine+model warm-up ~0.5 s. Lint 0; Vitest 118 passed / 0 failed / 0 skipped; Playwright 2 passed / 0 failed / 0 skipped. Time strings use the internal `src/ocr/timeParser.js` until the engine's `parseDuration` lands (unify in INT-002). OCR is not wired into a screen yet (FE).
+
+### 2026-12-19 (UTC+08) — FE-001: app shell and Sukat3D theme (Patrick, FE-001)
+- **Commit:** this commit on `feature/FE-001-app-shell` · pushed: yes (PR, not merged)
+- **Changed:** Sukat3D header + logo; nav Quote / History / Settings (top nav ≥768 px, bottom tab bar on phones, header nav on short landscape phones); hash router (`#/new|review|details|result|history|history/<id>|settings`, unknown → `#/new`) with placeholder views; quote step bar (DaisyUI steps ≥640 px, "Step N of 4" + progress below); light/dark theme (system setting first, header toggle saved in localStorage `print-costing.theme`); in-memory logger (`log.info/warn/error`) + collapsible Activity panel; SweetAlert2 `toast()`/`Popup` per DESIGN_SPEC §6.8; uncaught errors logged + error toast; safe areas, 44 px touch targets on phones/coarse pointers, reduced motion, content cap 90rem (root 17/18 px at 1920/2560).
+- **Why:** REQ-001/003/038/040/041/048 — base every screen plugs into.
+- **Files:** index.html, src/main.js, src/app/{router,index}.js, src/ui/{shell,theme,index}.js, src/ui/components/{log-panel,toasts}.js, src/ui/styles/main.css, src/log/{logger,index}.js, tests/unit/{router,theme,logger}.test.js, tests/e2e/shell.spec.js, tests/e2e/smoke.spec.js (heading text).
+- **Notes:** lint 0 problems; Vitest 43 passed / 0 failed / 0 skipped; Playwright Chromium 21 passed / 0 failed / 0 skipped (PW_CHROMIUM_PATH). Open: theme kept in localStorage per brief (DESIGN_SPEC §5 says IndexedDB settings — move when storage lands); logger is in-memory only (IndexedDB store, download/clear/filter are the log owner's); Edge + 125/150% zoom not tested here (Linux container).
 
 ### 2026-12-19 00:10 — OPS-002: project scaffold (Eren, OPS-002)
 - **Commit:** `9698d15` (main) · pushed: no (no remote yet)
