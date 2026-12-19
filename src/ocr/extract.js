@@ -33,9 +33,31 @@ const blankTime = (why = 'not read') => ({ ...blankField(why), hours: null, seco
 
 const cartesian = (lists) => lists.reduce((acc, l) => acc.flatMap((a) => l.map((x) => [...a, x])), [[]]);
 
+/** Most combinations a row or time solve may try (k^n grows fast: 3 readings × 99 plates). */
+export const MAX_COMBOS = 4096;
+
+/**
+ * Trims candidate lists so their cartesian product stays ≤ `max`: repeatedly drops the
+ * least-voted candidate (the later one on a tie) from the longest list. Lists already under the
+ * cap come back unchanged, so normal screenshots solve exactly as before.
+ * @param {Array<Array<*>>} lists candidates per cell
+ * @param {(i: number, key: *) => number} votesOf votes of `key` in cell `i`
+ */
+export function capCandidates(lists, votesOf, max = MAX_COMBOS) {
+  const out = lists.map((l) => [...l]);
+  const size = () => out.reduce((n, l) => n * l.length, 1);
+  while (size() > max) {
+    const i = out.reduce((best, l, j) => (l.length > out[best].length ? j : best), 0);
+    let drop = 0;
+    out[i].forEach((k, j) => { if (votesOf(i, k) <= votesOf(i, out[i][drop])) drop = j; });
+    out[i].splice(drop, 1);
+  }
+  return out;
+}
+
 function solveRow(cells) {
   // cells[i] = Map(value → votes). Prefer combos where components sum to the row Total.
-  const lists = cells.map((m) => (m.size ? [...m.keys()] : [null]));
+  const lists = capCandidates(cells.map((m) => (m.size ? [...m.keys()] : [null])), (i, v) => (v === null ? 0 : cells[i].get(v)));
   let best = null;
   for (const combo of cartesian(lists)) {
     const votes = combo.reduce((s, v, i) => s + (v === null ? 0 : cells[i].get(v)), 0);
@@ -73,8 +95,8 @@ function solveTimes(parsed, nVar) {
   const totalMap = voteMap(parsed.map((p) => p.times.total));
   // Choose the combination that maximises votes, preferring one whose plate sum matches the
   // total within D-007 tolerance (1 min per plate) — same idea as the grams row solve.
-  const lists = [...plateMaps, totalMap].map((m) => (m.size ? [...m.keys()] : [null]));
   const maps = [...plateMaps, totalMap];
+  const lists = capCandidates(maps.map((m) => (m.size ? [...m.keys()] : [null])), (i, k) => (k === null ? 0 : maps[i].get(k).votes));
   let best = null;
   for (const combo of cartesian(lists)) {
     const votes = combo.reduce((s, k, i) => s + (k === null ? 0 : maps[i].get(k).votes), 0);

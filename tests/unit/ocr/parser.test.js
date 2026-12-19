@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { parseText, gramCandidates } from '../../../src/ocr/parser.js';
-import { extractFromTexts } from '../../../src/ocr/extract.js';
+import { extractFromTexts, capCandidates, MAX_COMBOS } from '../../../src/ocr/extract.js';
 import { EXPECTED } from '../../fixtures/ocr/expected.js';
 
 const VARS = ['up2_gray_inv_norm', 'up3_gray_inv', 'up3_gray_inv_thr150'];
@@ -130,5 +130,29 @@ Total 4h15m`;
     expect(r.totalGrams.value).toBe(186.23);
     expect(r.breakdown.support).toMatchObject({ value: null, absent: true, missing: false });
     expect(r.status).toBe('ok');
+  });
+});
+
+describe('combination cap (INT-002)', () => {
+  it('lists under the cap come back unchanged', () => {
+    const lists = [['a', 'b', 'c'], ['x', 'y']];
+    expect(capCandidates(lists, () => 1)).toEqual(lists);
+  });
+  it('trims the least-voted candidates of the longest lists until the product fits', () => {
+    const votes = { a: 3, b: 1, c: 2 };
+    const lists = Array.from({ length: 20 }, () => ['a', 'b', 'c']); // 3^20 ≈ 3.5e9
+    const out = capCandidates(lists, (_i, k) => votes[k]);
+    expect(out.reduce((n, l) => n * l.length, 1)).toBeLessThanOrEqual(MAX_COMBOS);
+    expect(out.every((l) => l.includes('a'))).toBe(true);
+    expect(out.some((l) => l.includes('b'))).toBe(false); // b (fewest votes) goes first
+  });
+  it('99 plates × 3 disagreeing readings solve fast and keep the agreed total', () => {
+    const plates = (k) => Array.from({ length: 99 }, (_, i) => `Plate ${i + 1} ${k}h${(i % 50) + 1}m`).join('\n');
+    const text = (k) => `${CLEAN.split('Time Estimation')[0]}Time Estimation\n${plates(k)}\nTotal 8h25m`;
+    const t0 = Date.now();
+    const r = extractFromTexts([text(1), text(2), text(3)]);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(r.plates).toHaveLength(99);
+    expect(r.totalTime.value).toBe('8h25m');
   });
 });

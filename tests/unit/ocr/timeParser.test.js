@@ -30,3 +30,13 @@ describe('timeParser negative / edge', () => {
     },
   );
 });
+
+describe('timeParser delegates to the engine parseDuration (INT-002)', () => {
+  it('unpadded minutes (sample-03 "1h5m") keep exact seconds', () => {
+    expect(parseTime('1h5m')).toEqual({ valid: true, hours: 3900 / 3600, normalized: '1h5m', seconds: 3900 });
+    expect(parseTime('1d2h5m').seconds).toBe(93900);
+  });
+  it('upper-case units stay invalid on the OCR path (the engine alone accepts them)', () => {
+    expect(parseTime('4H15M').valid).toBe(false);
+  });
+});

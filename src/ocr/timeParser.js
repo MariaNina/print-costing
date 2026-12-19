@@ -1,8 +1,8 @@
 // Slicer time strings → hours (OCR_SPEC §8, REQ-007). Pure JS.
-// NOTE (INT-002): the engine owns parseDuration (API_CONTRACT §7). It is not on main yet, so the
-// OCR module keeps this internal parser. Differences on purpose: it also fixes OCR digit
-// confusions and rejects out-of-range parts (4h75m), which parseDuration does not do. When the
-// engine lands, keep the OCR clean-up here and delegate the arithmetic to parseDuration.
+// The engine owns the format and range rules (API_CONTRACT §7, parseDuration). This module only
+// adds the OCR clean-up (digit confusions, spaces, the stray 'T') and the seconds/number shape the
+// extraction needs, then delegates the parse to parseDuration (INT-002: one parser, no copy).
+import { parseDuration } from '../engine/index.js';
 
 /**
  * @param {string|null|undefined} raw e.g. "4h15m", "1h5m", "1d2h5m", "12m30s", "4h 15m"
@@ -17,14 +17,12 @@ export function parseTime(raw) {
   s = s.replace(/[OoIl|](?=[0-9OoIl|]*[dhms])/g, (ch) => (/[Oo]/.test(ch) ? '0' : '1'));
   // A leading 'T' right before a unit is a '1' (seen: "Th5m" for "1h5m").
   s = s.replace(/^T(?=[dh])/, '1');
-  const m = /^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(s);
-  if (!m) return bad;
-  const [d, h, mi, se] = m.slice(1).map((x) => (x === undefined ? null : parseInt(x, 10)));
-  const outOfRange = (h !== null && d !== null && h > 23)
-    || (mi !== null && (d !== null || h !== null) && mi > 59)
-    || (se !== null && (mi !== null || h !== null || d !== null) && se > 59);
-  if (outOfRange) return bad;
-  const seconds = (d || 0) * 86400 + (h || 0) * 3600 + (mi || 0) * 60 + (se || 0);
+  // OCR text is lower-case only; the engine also accepts "4H15M", the OCR path never did.
+  if (/[A-Z]/.test(s)) return bad;
+  const r = parseDuration(s);
+  if (!r.ok) return bad;
+  // Every part is a whole number of seconds, so rounding only removes Decimal tail digits.
+  const seconds = Math.round(Number(r.hours) * 3600);
   return { valid: true, hours: seconds / 3600, normalized: s, seconds };
 }
 

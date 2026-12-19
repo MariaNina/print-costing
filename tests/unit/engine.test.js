@@ -5,6 +5,7 @@ import {
   computeQuote, parseDuration, checkPlateTimes, defaultSettings, autoDepreciationPerHour,
   validateSettings, validateInput, ENGINE_VERSION,
 } from '../../src/engine/index.js';
+import { Dec, money } from '../../src/engine/decimal.js';
 
 const PB = 'pla-basic';
 const S1 = [{ slot: 1, grams: '200.04', materialId: PB }, { slot: 2, grams: '2.90', materialId: PB }];
@@ -455,5 +456,19 @@ describe('validation errors (TC-031..038, TC-040)', () => {
   it('collects several errors at once and returns no result', () => {
     const r = bad({ quantity: 0, plates: 1.5 }, { tariffPerKWh: -1 });
     expect(codes(r).sort()).toEqual(['MIN_ONE', 'NEGATIVE', 'NOT_INTEGER']);
+  });
+});
+
+describe('money() never uses exponent form (INT-002)', () => {
+  it.each([
+    ['0.000000001', '0.000000001', '0.00'],
+    ['0.00000012345', '0.00000012345', '0.00'],
+    ['123456789012345678901234.5', '123456789012345678901234.5', '123456789012345678901234.50'],
+    ['1e25', '10000000000000000000000000', '10000000000000000000000000.00'],
+    ['76.7054318', '76.7054318', '76.71'],
+  ])('%s', (v, exact, display) => {
+    const m = money(new Dec(v));
+    expect(m).toEqual({ exact, display });
+    expect(m.exact).not.toMatch(/e/i);
   });
 });
