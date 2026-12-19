@@ -20,6 +20,35 @@ export function isDark(theme) {
   return theme === THEMES.dark;
 }
 
+/**
+ * Returns window.localStorage, or null when touching it throws (SecurityError when
+ * site data / cookies are blocked, some sandboxed iframes). Never throws.
+ * @param {{ localStorage?: Storage }} win
+ */
+export function getLocalStorage(win) {
+  try {
+    return win?.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Subscribes to a MediaQueryList's change event; falls back to the legacy
+ * addListener() for Safari < 14. Returns false when neither exists.
+ */
+export function onMediaChange(mql, handler) {
+  if (typeof mql?.addEventListener === 'function') {
+    mql.addEventListener('change', handler);
+    return true;
+  }
+  if (typeof mql?.addListener === 'function') {
+    mql.addListener(handler);
+    return true;
+  }
+  return false;
+}
+
 /** Reads the saved theme; returns null when missing, invalid or storage is blocked. */
 export function readStoredTheme(storage) {
   try {

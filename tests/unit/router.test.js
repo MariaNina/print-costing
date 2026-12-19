@@ -73,3 +73,28 @@ describe('startRouter', () => {
     expect(win.listeners.hashchange).toBeUndefined();
   });
 });
+
+describe('malformed history ids (review #4, blocking 1)', () => {
+  it.each(['#/history/%E0', '#/history/%', '#/history/%ZZ', '#/history/abc%E0%A4'])('%s → unknown route, no throw', (hash) => {
+    expect(() => parseHash(hash)).not.toThrow();
+    expect(parseHash(hash)).toEqual({ name: 'quote', step: 1, known: false });
+  });
+
+  it('still decodes valid escapes', () => {
+    expect(parseHash('#/history/a%20b')).toEqual({ name: 'history', id: 'a b', known: true });
+  });
+
+  it('startRouter falls back to #/new instead of throwing', () => {
+    const listeners = {};
+    const win = {
+      location: { hash: '#/history/%E0' },
+      history: { replaceState: vi.fn() },
+      addEventListener: (t, f) => { listeners[t] = f; },
+      removeEventListener: () => {},
+    };
+    const onChange = vi.fn();
+    expect(() => startRouter(onChange, win)).not.toThrow();
+    expect(win.history.replaceState).toHaveBeenCalledWith(null, '', DEFAULT_HASH);
+    expect(onChange).toHaveBeenCalledWith({ name: 'quote', step: 1, known: false });
+  });
+});

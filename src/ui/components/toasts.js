@@ -3,7 +3,12 @@
 import Swal from 'sweetalert2/dist/sweetalert2.esm.js';
 import 'sweetalert2/dist/sweetalert2.css';
 
-/** Dialogs styled with the DaisyUI theme. */
+/**
+ * Dialogs styled with the DaisyUI theme.
+ * SECURITY (SEC-001): SweetAlert2's `title`, `html` and `footer` options are parsed
+ * as HTML. Never pass untrusted data (file names, OCR text, user input) to them;
+ * use `titleText` / `text` instead, which set plain text only.
+ */
 export const Popup = Swal.mixin({
   buttonsStyling: false,
   customClass: {
@@ -29,9 +34,25 @@ export function toast(title, { icon = 'success', text } = {}) {
     timer: 2500,
     showConfirmButton: false,
     icon,
-    title,
+    titleText: title,
     text,
   });
+}
+
+/**
+ * Wraps a toast function so it fires at most once per `intervalMs`; extra calls
+ * inside the window are dropped (callers still log every error themselves).
+ * @param {(...args: any[]) => unknown} toastFn
+ * @param {{ intervalMs?: number, now?: () => number }} [opts]
+ */
+export function throttleToast(toastFn, { intervalMs = 3000, now = () => Date.now() } = {}) {
+  let last = -Infinity;
+  return (...args) => {
+    const t = now();
+    if (t - last < intervalMs) return undefined;
+    last = t;
+    return toastFn(...args);
+  };
 }
 
 export { Swal };

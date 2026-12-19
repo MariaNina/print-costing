@@ -84,6 +84,7 @@ test.describe('navigation', () => {
     await expect(compact).toContainText('Step 3 of 4 · Details');
     await expect(compact).toContainText('Next: Result');
     await expect(compact.locator('progress')).toHaveAttribute('value', '3');
+    await expect(compact.locator('progress')).toHaveAttribute('aria-hidden', 'true');
     await page.goto('./#/result');
     await expect(compact).toContainText('Step 4 of 4 · Result');
     await expect(compact).not.toContainText('Next:');
@@ -96,6 +97,34 @@ test.describe('navigation', () => {
     await expect(page).toHaveURL(/#\/new$/);
     await expect(page.locator('#main h1')).toHaveText('New quote');
     check();
+  });
+
+  test('malformed history id falls back to New quote (no crash)', async ({ page, baseURL }) => {
+    const check = watch(page, baseURL);
+    await page.goto('./#/history/%E0');
+    await expect(page).toHaveURL(/#\/new$/);
+    await expect(page.locator('#main h1')).toHaveText('New quote');
+    check();
+  });
+
+  test('blocked site data: app still boots when localStorage throws', async ({ page, baseURL }) => {
+    const check = watch(page, baseURL);
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get() { throw new DOMException('blocked', 'SecurityError'); },
+      });
+    });
+    await page.goto('./');
+    await expect(page.locator('#main h1')).toHaveText('New quote');
+    await page.getByTestId('theme-toggle').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'sukat-dark');
+    check();
+  });
+
+  test('log list is not an aria-live region', async ({ page }) => {
+    await page.goto('./');
+    await expect(page.getByTestId('log-list')).not.toHaveAttribute('aria-live', /.*/);
   });
 
   test('short landscape phone: nav in header, tab bar hidden, compact step bar', async ({ page, baseURL }) => {

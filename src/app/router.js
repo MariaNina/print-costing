@@ -24,7 +24,15 @@ export function parseHash(hash) {
   if (head === 'settings' && id === undefined) return { name: 'settings', known: true };
   if (head === 'history' && rest.length === 0) {
     if (id === undefined) return { name: 'history', known: true };
-    if (id !== '') return { name: 'history', id: decodeURIComponent(id), known: true };
+    if (id !== '') {
+      // A malformed escape (e.g. "%E0") makes decodeURIComponent throw URIError;
+      // treat it as an unknown route so the app falls back to #/new instead of crashing.
+      try {
+        return { name: 'history', id: decodeURIComponent(id), known: true };
+      } catch {
+        return { name: 'quote', step: 1, known: false };
+      }
+    }
   }
   return { name: 'quote', step: 1, known: false };
 }

@@ -31,6 +31,13 @@ _Last updated: 2026-12-19 16:40 (UTC+08)_
 ## Change Log
 <!-- Newest first. One entry per change set / commit / push. -->
 
+### 2026-12-19 13:20 — FE-001: review fixes for PR #4 (Patrick, FE-001)
+- **Commit:** (this commit) on `feature/FE-001-app-shell` · pushed: yes · PR: https://github.com/MariaNina/print-costing/pull/4 (open, not merged)
+- **Changed:** `src/app/router.js` (malformed `%` escape in `#/history/<id>` → unknown route → `#/new`, no URIError); `src/ui/theme.js` (`getLocalStorage()` safe getter, `onMediaChange()` with Safari < 14 `addListener` fallback); `src/main.js` (reads localStorage once via the safe getter; error toast throttled to 1 per 3 s, every error still logged); `src/ui/components/toasts.js` (`titleText` instead of HTML `title`, SEC-001 note on `Popup`, `throttleToast()`); `src/ui/shell.js` (`<progress>` `aria-hidden`); `index.html` (removed `aria-live` from log list). Tests: `tests/unit/router.test.js`, `tests/unit/theme.test.js`, new `tests/unit/toasts.test.js`, `tests/e2e/shell.spec.js` (+3 tests, +1 assertion).
+- **Why:** Mikasa's review on PR #4: blocking 1 (blank app on `#/history/%E0`), blocking 2 (boot stops when site data is blocked), non-blocking 3, 5, 6, 7, 8.
+- **Deferred:** item 4 (light flash for dark-theme users on first load): needs the DaisyUI dark palette duplicated under `prefers-color-scheme` in CSS; logged as a known item.
+- **Notes:** lint 0 problems; Vitest 16 files, 340 passed / 0 failed / 0 skipped (17 new; 15 of them fail on the pre-fix code). Playwright `shell.spec.js` Chromium 23 passed / 0 failed / 0 skipped, run locally against a manually started preview server with the installed Chromium 1243 (the configured webServer and browser build aren't available in this container); CI runs the full suite.
+
 ### 2026-12-19 16:40 — API-002: costing engine (Squidward, API-002)
 - **Commit:** `b5280c6` on `feature/API-002-costing-engine` · pushed: yes · PR: https://github.com/MariaNina/print-costing/pull/1 (open, not merged)
 - **Changed:** `src/engine/` costing.js, validate.js, duration.js, settings.js, decimal.js, index.js (343 lines); `tests/unit/engine.test.js`.

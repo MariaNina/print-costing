@@ -39,7 +39,7 @@ export function renderStepBar(container, step) {
   const bar = el('progress', 'progress progress-primary w-full h-1.5 mt-1.5');
   bar.value = step;
   bar.max = QUOTE_STEPS.length;
-  bar.setAttribute('aria-label', `Step ${step} of 4`);
+  bar.setAttribute('aria-hidden', 'true'); // visible "Step N of 4" text already says this
   compact.append(line, bar);
 
   container.replaceChildren(ul, compact);

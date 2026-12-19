@@ -4,21 +4,24 @@ import { APP_VERSION } from './version.js';
 import { registerServiceWorker } from './sw/register-sw.js';
 import { log } from './log/index.js';
 import { startRouter } from './app/index.js';
-import { renderRoute, mountLogPanel, toast, theme } from './ui/index.js';
+import { renderRoute, mountLogPanel, toast, throttleToast, theme } from './ui/index.js';
 
 const doc = document;
 
-// --- Uncaught errors: log + toast so nothing fails silently (ARCHITECTURE §7)
+// --- Uncaught errors: log every one + toast (at most one per 3 s) so nothing fails silently (ARCHITECTURE §7)
+const errorToast = throttleToast(() => toast('Something went wrong', { icon: 'error', text: 'See Activity for details.' }));
 window.addEventListener('error', (e) => {
   log.error('app', e.message || 'Unexpected error');
-  toast('Something went wrong', { icon: 'error', text: 'See Activity for details.' });
+  errorToast();
 });
 window.addEventListener('unhandledrejection', (e) => {
   log.error('app', String(e.reason?.message ?? e.reason ?? 'Unexpected error'));
-  toast('Something went wrong', { icon: 'error', text: 'See Activity for details.' });
+  errorToast();
 });
 
-// --- Theme: saved choice, else follow the system setting (live)
+// --- Theme: saved choice, else follow the system setting (live).
+// Read localStorage once, safely: the getter itself throws when site data is blocked.
+const store = theme.getLocalStorage(window);
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 const toggle = doc.querySelector('[data-testid="theme-toggle"]');
 function paintToggle(current) {
@@ -31,14 +34,14 @@ function setTheme(t) {
   theme.applyTheme(doc, t);
   paintToggle(t);
 }
-setTheme(theme.resolveTheme(theme.readStoredTheme(window.localStorage), darkQuery.matches));
-darkQuery.addEventListener('change', (e) => {
-  if (!theme.readStoredTheme(window.localStorage)) setTheme(theme.resolveTheme(null, e.matches));
+setTheme(theme.resolveTheme(theme.readStoredTheme(store), darkQuery.matches));
+theme.onMediaChange(darkQuery, (e) => {
+  if (!theme.readStoredTheme(store)) setTheme(theme.resolveTheme(null, e.matches));
 });
 toggle.addEventListener('click', () => {
   const t = theme.nextTheme(doc.documentElement.getAttribute('data-theme'));
   setTheme(t);
-  const saved = theme.storeTheme(window.localStorage, t);
+  const saved = theme.storeTheme(store, t);
   log.info('settings', `Theme set to ${theme.isDark(t) ? 'dark' : 'light'}${saved ? '' : ' (not saved: browser storage blocked)'}`);
 });
 
