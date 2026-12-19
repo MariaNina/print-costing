@@ -5,6 +5,7 @@ import { registerServiceWorker } from './sw/register-sw.js';
 import { log } from './log/index.js';
 import { startRouter } from './app/index.js';
 import { renderRoute, mountLogPanel, toast, throttleToast, theme } from './ui/index.js';
+import { quoteViews, installQuoteHandlers } from './ui/screens/quote-flow.js';
 
 const doc = document;
 
@@ -53,8 +54,9 @@ log.info('app', `Sukat3D v${APP_VERSION} started`);
 
 // --- Router: move focus to the new view's heading on navigation (not on first load)
 let first = true;
+installQuoteHandlers(doc);
 startRouter((route) => {
-  const title = renderRoute(doc, route);
+  const title = renderRoute(doc, route, quoteViews);
   if (!first) doc.querySelector('#main h1')?.focus({ preventScroll: false });
   first = false;
   log.debug('nav', `Opened ${title}`);
