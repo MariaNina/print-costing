@@ -1,0 +1,223 @@
+// History screen view logic (FE-006): paging, row values, read-only quote view values.
+// Pure functions. The list reads `summary` and the viewer reads `results` and
+// `settingsSnapshot` exactly as saved: nothing is recomputed from live settings (AC-004).
+import { formatDateTime, formatPeso } from './settings-model.js';
+
+export const PAGE_SIZE = 15;
+
+export { formatDateTime, formatPeso };
+
+export function pageCount(total, size = PAGE_SIZE) {
+  return Math.max(1, Math.ceil(total / size));
+}
+
+/** Keeps a page number inside 1..pages. */
+export function clampPage(page, pages) {
+  return Math.min(Math.max(1, Math.trunc(Number(page) || 1)), pages);
+}
+
+/**
+ * Page buttons with gaps, e.g. [1, 2, '…', 9, 10, 11, '…', 66, 67].
+ * Up to 7 pages: all of them.
+ */
+export function pagerItems(page, pages) {
+  if (pages <= 7) return Array.from({ length: pages }, (_, i) => i + 1);
+  const set = [...new Set([1, 2, page - 1, page, page + 1, pages - 1, pages].filter((n) => n >= 1 && n <= pages))].sort((a, b) => a - b);
+  const out = [];
+  let prev = 0;
+  for (const n of set) {
+    if (n - prev > 1) out.push('…');
+    out.push(n);
+    prev = n;
+  }
+  return out;
+}
+
+/** "Showing 1–15 of 1,000" (+ matching "term"). */
+export function showingText(offset, count, total, term) {
+  if (!total) return '';
+  const fmt = (n) => n.toLocaleString('en-PH');
+  return `Showing ${fmt(offset + 1)}–${fmt(offset + count)} of ${fmt(total)}${term ? ` matching “${term}”` : ''}`;
+}
+
+/** "12 saved quotes · newest first · times in Philippine time". */
+export function countText(total) {
+  return `${total.toLocaleString('en-PH')} saved ${total === 1 ? 'quote' : 'quotes'} · newest first · times in Philippine time`;
+}
+
+export const quoteTitle = (q) => (q?.itemName ? q.itemName : 'Untitled quote');
+
+/** Values for one History row / card (from `summary` only). */
+export function rowValues(q) {
+  const s = q?.summary ?? {};
+  return {
+    id: q.id,
+    title: quoteTitle(q),
+    untitled: !q?.itemName,
+    date: formatDateTime(q.createdAt),
+    quantity: Number(s.quantity ?? q?.inputs?.quantity ?? 0).toLocaleString('en-PH'),
+    wholesale: formatPeso(s.wholesale),
+    retail: formatPeso(s.retail),
+    directOrder: formatPeso(s.directOrder),
+    ecommerce: formatPeso(s.ecommerce),
+  };
+}
+
+const get = (obj, path) => path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+const peso = (v) => formatPeso(v);
+const money2 = (m) => peso(m?.display ?? m?.exact ?? m);
+const rounded = (m) => peso(m?.rounded ?? m?.display ?? m);
+const num = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+const fmtNum = (v, dp = 2) => (num(v) === null ? '—' : num(v).toLocaleString('en-PH', { minimumFractionDigits: 0, maximumFractionDigits: dp }));
+const range = (r, unit = '') => (r ? `${fmtNum(r.def)}${unit} (${fmtNum(r.min)}${unit} – ${fmtNum(r.max)}${unit})` : '—');
+const pesoRange = (r) => (r ? `${peso(r.def)} (${peso(r.min)} – ${peso(r.max)})` : '—');
+
+/** "8h 25m" from decimal hours. */
+export function hoursText(hours) {
+  const n = num(hours);
+  if (n === null) return '—';
+  const total = Math.round(n * 60);
+  const hh = Math.floor(total / 60);
+  const mm = total % 60;
+  return hh ? `${hh}h ${mm}m` : `${mm}m`;
+}
+
+/**
+ * Everything the read-only quote view shows, from the saved record only.
+ * Missing parts (older or partial records) show as '—'.
+ */
+export function quoteViewModel(q) {
+  const r = q?.results ?? {};
+  const snap = q?.settingsSnapshot ?? {};
+  const ps = snap.pricingSettings ?? {};
+  const pp = snap.printerProfile ?? {};
+  const res = snap.resolved ?? {};
+  const inputs = q?.inputs ?? {};
+  const job = inputs.job ?? {};
+  const tier = (t) => get(r, `tiers.${t}`) ?? {};
+  const margin = (t) => {
+    const m = tier(t).marginPct;
+    return m == null ? null : `${fmtNum(m.display ?? m.exact ?? m, 1)}%`;
+  };
+  const profit = (t, key = 'perPiece') => {
+    const p = tier(t).profit;
+    const v = p?.[key] ?? p;
+    return v == null ? null : money2(v);
+  };
+  const orderSize = inputs.orderSize ?? 1;
+  const feePct = (num(ps.commissionPct?.def) ?? 0) + (num(ps.taxOpsPct?.def) ?? 0);
+  const fees = ps.feeMethod === 'grossUp' ? 'grossed up' : 'added on top';
+  const hl = r.highlightTier ?? (inputs.orderType === 'direct' ? 'direct' : inputs.orderType === 'courier' ? 'ecommerce' : 'retail');
+
+  const prices = [
+    {
+      key: 'wholesale', label: 'Wholesale · per piece', headline: rounded(tier('wholesale').headline),
+      range: `Range ${rounded(tier('wholesale').min)} – ${rounded(tier('wholesale').max)}`,
+      basis: `${fmtNum(ps.markupWholesale?.def)}× markup (${fmtNum(ps.markupWholesale?.min)}× – ${fmtNum(ps.markupWholesale?.max)}×)`,
+      profit: profit('wholesale') ? `Profit ${profit('wholesale')}${margin('wholesale') ? ` · margin ${margin('wholesale')}` : ''}` : null,
+    },
+    {
+      key: 'retail', label: 'Retail · per piece', headline: rounded(tier('retail').headline),
+      range: `Range ${rounded(tier('retail').min)} – ${rounded(tier('retail').max)}`,
+      basis: `${fmtNum(ps.markupRetail?.def)}× markup (${fmtNum(ps.markupRetail?.min)}× – ${fmtNum(ps.markupRetail?.max)}×)`,
+      profit: profit('retail') ? `Profit ${profit('retail')}${margin('retail') ? ` · margin ${margin('retail')}` : ''}` : null,
+    },
+    {
+      key: 'direct', label: 'Direct order', headline: rounded(tier('direct').headline),
+      range: `Range ${rounded(tier('direct').min)} – ${rounded(tier('direct').max)}`,
+      basis: `Order of ${orderSize} · incl. ${peso(ps.packagingDirect?.def)} packaging`,
+      profit: profit('direct', 'perOrder') ? `Profit ${profit('direct', 'perOrder')}${margin('direct') ? ` · margin ${margin('direct')}` : ''}` : null,
+    },
+    {
+      key: 'ecommerce', label: 'E-commerce listing', headline: rounded(tier('ecommerce').headline),
+      range: `Range ${rounded(tier('ecommerce').min)} – ${rounded(tier('ecommerce').max)}`,
+      basis: `Order of ${orderSize} · incl. ${peso(ps.packagingCourier?.def)} packaging + ${fmtNum(feePct, 2)}% fees, ${fees}`,
+      profit: profit('ecommerce', 'perOrder') ? `Profit ${profit('ecommerce', 'perOrder')}${margin('ecommerce') ? ` · margin ${margin('ecommerce')}` : ''}` : null,
+    },
+  ].map((p) => ({ ...p, highlight: p.key === hl }));
+
+  const b = get(r, 'cost.batch') ?? {};
+  const pc = get(r, 'cost.perPiece') ?? {};
+  const totalGrams = job.totalGrams ?? (job.slots ?? []).reduce((a, s) => a + (num(s.grams) ?? 0), 0);
+  const hours = get(r, 'inputsUsed.printHours.exact') ?? job.totalHours;
+  const watts = get(r, 'inputsUsed.powerWatts') ?? res.wattsUsed;
+  const tariff = get(r, 'inputsUsed.tariffPerKWh') ?? res.tariffPerKwh ?? pp.tariffPerKwh;
+  const dep = get(r, 'inputsUsed.depreciationPerHour') ?? res.depreciationPerHour;
+  const depSource = get(r, 'inputsUsed.depreciationSource') ?? res.depreciationSource ?? pp.depreciationMode;
+  const allowance = get(r, 'inputsUsed.allowancePct') ?? ps.failedPrintAllowancePct;
+  const qty = inputs.quantity ?? q?.summary?.quantity;
+
+  const cost = [
+    { label: 'Filament', note: `(${fmtNum(totalGrams)} g)`, value: money2(b.filament) },
+    { label: 'Electricity', note: `(${fmtNum(watts, 0)} W × ${fmtNum(hours)} h × ${peso(tariff)})`, value: money2(b.electricity) },
+    { label: 'Machine', note: `(${peso(dep)}/h × ${fmtNum(hours)} h)`, value: money2(b.machine) },
+    { label: 'Failed-print allowance', note: `(${fmtNum(allowance)}%)`, value: money2(b.allowance) },
+    { label: 'Batch hard cost', value: money2(b.hardCost), strong: true },
+    { label: 'Hard cost per piece', note: `(÷ ${qty ?? '—'})`, value: money2(pc.hardCost ?? get(r, 'hardCostPerPiece')), strong: true },
+  ];
+
+  const names = new Map((inputs.slotMaterials ?? []).map((s) => [s.slot, s.materialName]));
+  const jobRows = [
+    ...(job.slots ?? []).map((s) => ({ label: `Slot ${s.slot} · ${names.get(s.slot) ?? '—'}`, value: `${fmtNum(s.grams)} g` })),
+    { label: 'Total filament', value: `${fmtNum(totalGrams)} g` },
+    { label: 'Print time', note: `(${(job.plates ?? []).length || 1} ${((job.plates ?? []).length || 1) === 1 ? 'plate' : 'plates'}, ${fmtNum(inputs.extraPrepMinPerPlate ?? 0)} min prep)`, value: hoursText(job.totalHours) },
+    { label: 'Quantity · order size', value: `${qty ?? '—'} · ${orderSize}` },
+  ];
+
+  const usedMaterials = [...new Set((inputs.slotMaterials ?? []).map((s) => s.materialId))]
+    .map((id) => (snap.materials ?? []).find((m) => m.id === id))
+    .filter(Boolean);
+  const matName = (id) => (snap.materials ?? []).find((m) => m.id === id)?.name ?? 'None';
+  const watt = (key) => (pp.powerProfiles ?? []).find((p) => p.key === key)?.watts;
+
+  const snapshot = [
+    {
+      title: 'Machine and electricity',
+      items: [
+        ['Tariff', `${peso(pp.tariffPerKwh)}/kWh`],
+        ['Power used', res.powerProfileUsed ? `${res.powerProfileUsed} · ${fmtNum(res.wattsUsed ?? watt(res.powerProfileUsed), 0)} W` : `${fmtNum(watts, 0)} W`],
+        ['Depreciation', `${peso(dep)}/h (${depSource === 'override' ? 'override' : 'auto'})`],
+        ['Printer price · life', `${peso(pp.printerPrice)} · ${fmtNum(pp.serviceLifeHours, 0)} h`],
+      ],
+    },
+    {
+      title: usedMaterials.length > 1 ? 'Filaments used' : 'Filament used',
+      items: usedMaterials.flatMap((m) => [
+        [m.name, `${peso(m.spoolPricePerKg)}/kg spool${m.refillPricePerKg != null ? ` · ${peso(m.refillPricePerKg)}/kg refill` : ''}`],
+        ['Price floor · premium', `${m.floorMaterialId ? matName(m.floorMaterialId) : 'None'} · ${fmtNum(m.premiumPct)}%`],
+      ]),
+    },
+    {
+      title: 'Packaging per order',
+      items: [['Direct / local', pesoRange(ps.packagingDirect)], ['Courier / e-commerce', pesoRange(ps.packagingCourier)]],
+    },
+    {
+      title: 'Markups, fees and rounding',
+      items: [
+        ['Wholesale', range(ps.markupWholesale, '×')],
+        ['Retail', range(ps.markupRetail, '×')],
+        ['Commission', range(ps.commissionPct, '%')],
+        ['Tax and ops buffer', range(ps.taxOpsPct, '%')],
+        ['Fee method', ps.feeMethod === 'grossUp' ? 'Gross up' : ps.feeMethod === 'addOnTop' ? 'Add on top' : '—'],
+        ['Rounding', ps.roundingStep === 0 ? 'None' : ps.roundingStep ? `Up to ₱${ps.roundingStep}` : '—'],
+        ['Failed-print allowance', `${fmtNum(ps.failedPrintAllowancePct)}%`],
+      ],
+    },
+  ].filter((g) => g.items.length);
+
+  const source = q?.source === 'ocr' ? 'From screenshot' : 'Typed in';
+  return {
+    title: quoteTitle(q),
+    untitled: !q?.itemName,
+    meta: `Saved ${q?.createdAt ? formatDateTime(q.createdAt) : '—'} · Quantity ${qty ?? '—'} · Order size ${orderSize} · ${source}`,
+    notes: q?.notes ?? '',
+    prices,
+    cost,
+    job: jobRows,
+    snapshot,
+    duplicated: Boolean(q?.duplicatedFromUid),
+  };
+}

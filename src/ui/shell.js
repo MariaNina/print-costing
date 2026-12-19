@@ -1,5 +1,8 @@
 // App shell: nav state, step bar and placeholder views for each route.
 import { QUOTE_STEPS } from '../app/index.js';
+import { createSettingsView } from './screens/settings.js';
+import { createHistoryView, createQuoteView } from './screens/history.js';
+import { leaveView } from './components/dom.js';
 
 const VIEW_TITLES = { history: 'History', settings: 'Settings' };
 
@@ -54,6 +57,17 @@ function placeholder(title) {
   return wrap;
 }
 
+/** Built screens (FE-005 Settings, FE-006 History); other routes keep the placeholder. */
+function screenFor(route) {
+  if (route.name === 'settings') return createSettingsView();
+  if (route.name === 'history' && route.id) {
+    const [id, flag] = route.id.split('?');
+    return createQuoteView(id, { duplicate: flag === 'duplicate' });
+  }
+  if (route.name === 'history') return createHistoryView();
+  return null;
+}
+
 /** View key for a route: 'new' | 'review' | 'details' | 'result' | 'history' | 'settings'. */
 export function viewKey(route) {
   return route.name === 'quote' ? QUOTE_STEPS[route.step - 1].path : route.name;
@@ -81,6 +95,8 @@ export function renderRoute(doc, route, views = {}) {
     title = VIEW_TITLES[route.name];
     region.hidden = true;
   }
+  // Let the old view finish pending saves and drop its listeners before it is replaced.
+  for (const old of main.children) leaveView(old);
   // Each view owns the sticky action bar; start every route with it empty and hidden.
   const bar = doc.getElementById('bar');
   if (bar) {
@@ -88,7 +104,7 @@ export function renderRoute(doc, route, views = {}) {
     bar.hidden = true;
   }
   const render = views[viewKey(route)];
-  const view = render ? render({ doc, route, bar }) : placeholder(title);
+  const view = (render ? render({ doc, route, bar }) : null) ?? screenFor(route) ?? placeholder(title);
   view.dataset.testid ??= `view-${route.name}`;
   main.replaceChildren(view);
   doc.title = `${title} · Sukat3D`;
