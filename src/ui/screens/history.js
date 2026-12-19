@@ -17,7 +17,7 @@ const SEARCH_DELAY_MS = 200;
 const listState = { term: '', page: 1 };
 
 function heading(text, cls = 'text-2xl font-semibold leading-tight') {
-  const h1 = h('h1', { class: cls, text });
+  const h1 = h('h1', { class: `${cls} outline-none`, text });
   h1.tabIndex = -1;
   return h1;
 }

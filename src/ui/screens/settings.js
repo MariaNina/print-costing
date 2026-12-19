@@ -4,6 +4,7 @@
 // All user and imported text goes in through textContent (SEC-001 SEC-05).
 import { log } from '../../log/index.js';
 import { storageReady } from '../../app/storage-ready.js';
+import { readBackupText } from '../../storage/index.js';
 import { Popup, toast } from '../components/toasts.js';
 import { downloadText, errorLine, h, icon } from '../components/dom.js';
 import {
@@ -24,7 +25,7 @@ const isWide = () => mq('(min-width: 1024px)');
  */
 export function createSettingsView({ getStorage = storageReady } = {}) {
   const root = h('section', { class: 'step-in flex flex-col gap-3', testid: 'view-settings' });
-  const h1 = h('h1', { class: 'text-2xl font-semibold leading-tight', text: 'Settings' });
+  const h1 = h('h1', { class: 'text-2xl font-semibold leading-tight outline-none', text: 'Settings' });
   h1.tabIndex = -1;
   const chip = h('span', { class: 'max-md:basis-full', attrs: { role: 'status' }, testid: 'save-status' });
   const toolbar = h('div', { class: 'hidden md:flex flex-wrap gap-2', testid: 'settings-toolbar' });
@@ -184,7 +185,7 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
     const parts = [['min', 'Min'], ['max', 'Max'], ['def', 'Default']];
     const cellEls = parts.map(([p, lab]) => {
       const { input, wrap } = numberInput({
-        id: `f-${key}-${p}`, value: toInputText(cur?.[p], { money: def.money }), aria: `${def.label} ${lab.toLowerCase()}`,
+        id: `f-${key}-${p}`, value: toInputText(cur?.[p], { money: def.money, dp: def.dp }), aria: `${def.label} ${lab.toLowerCase()}`,
         pre: def.pre, suf: def.suf, describedBy: errId,
       });
       input.dataset.f = `${key}.${p}`;
@@ -466,11 +467,13 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
         h('div', { class: 'col-span-2' }, c.errLines)),
       h('div', { class: 'grid grid-cols-2 gap-2 mt-3' }, cancel, saveB));
     const backdrop = h('form', { class: 'modal-backdrop', attrs: { method: 'dialog' } }, h('button', { text: 'Close', attrs: { type: 'submit', tabindex: '-1' } }));
-    sheet = h('dialog', { class: 'modal modal-bottom sm:modal-middle', attrs: { 'aria-labelledby': 'sheet-title' }, testid: 'filament-sheet' }, box, backdrop);
-    sheet.addEventListener('close', () => { if (st.editing !== null) cancelEdit(); });
-    sheet.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); saveDraft(); } });
-    root.append(sheet);
-    sheet.showModal();
+    const dlg = h('dialog', { class: 'modal modal-bottom sm:modal-middle', attrs: { 'aria-labelledby': 'sheet-title' }, testid: 'filament-sheet' }, box, backdrop);
+    sheet = dlg;
+    // Esc / backdrop close = Cancel. A sheet replaced by a newer one (re-shown with errors) is ignored.
+    dlg.addEventListener('close', () => { if (sheet === dlg && st.editing !== null) cancelEdit(); });
+    dlg.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); saveDraft(); } });
+    root.append(dlg);
+    dlg.showModal();
     box.querySelector('[data-d="name"]')?.focus();
   }
   function closeSheet() {
@@ -679,7 +682,7 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
   function markupsCard() {
     const ps = st.s.pricingSettings;
     const allow = singleField({
-      key: 'failedPrintAllowancePct', group: 'markups', label: 'Failed-print allowance', value: toInputText(ps.failedPrintAllowancePct), suf: '%', opts: { lt100: true },
+      key: 'failedPrintAllowancePct', group: 'markups', label: 'Failed-print allowance', value: toInputText(ps.failedPrintAllowancePct, { dp: 1 }), suf: '%', opts: { lt100: true },
       help: 'Added to hard cost to cover failed prints. 0% = off.',
       onValid: (v) => save('pricing', { failedPrintAllowancePct: v }, 'failedPrintAllowancePct'),
     });
@@ -795,7 +798,11 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
     const fileName = String(file.name ?? 'file');
     const parsed = await st.storage.parseBackup(file);
     if (!parsed.ok) {
-      st.importProblems = { fileName, lines: storageErrorLines(parsed.errors) };
+      // Name the file's filaments in the problem list (plain text only).
+      const raw = await readBackupText(file);
+      const list = raw.ok && Array.isArray(raw.data?.data?.materials) ? raw.data.data.materials : [];
+      const materials = list.map((m) => ({ name: typeof m?.name === 'string' ? m.name.slice(0, 60) : '' }));
+      st.importProblems = { fileName, lines: storageErrorLines(parsed.errors, { materials }) };
       renderBanner();
       log.warn('settings', `Import rejected: ${parsed.errors.length} problem(s)`);
       return;

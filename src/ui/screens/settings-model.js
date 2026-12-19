@@ -12,11 +12,14 @@ export function formatPeso(v) {
 }
 
 /** Number → input text: money keeps 2 dp ("13.00"), others as typed ("3.4"). */
-export function toInputText(v, { money = false } = {}) {
+export function toInputText(v, { money = false, dp } = {}) {
   if (v === null || v === undefined) return '';
   const n = Number(v);
   if (!Number.isFinite(n)) return '';
-  return money ? n.toFixed(2) : String(n);
+  if (money) return n.toFixed(2);
+  // At least `dp` decimals ("2.0", "13.5"), never fewer than the stored value has.
+  if (dp !== undefined && Number(n.toFixed(dp)) === n) return n.toFixed(dp);
+  return String(n);
 }
 
 /** "A", "A and B", "A, B and C". */
@@ -59,10 +62,10 @@ export function fieldMessage(code, label) {
 export const RANGES = Object.freeze([
   { key: 'packagingDirect', group: 'packaging', label: 'Direct / local order', pre: '₱', money: true, opts: {} },
   { key: 'packagingCourier', group: 'packaging', label: 'Courier / e-commerce order', pre: '₱', money: true, opts: {} },
-  { key: 'markupWholesale', group: 'markups', label: 'Wholesale markup', suf: '×', opts: { gt0: true } },
-  { key: 'markupRetail', group: 'markups', label: 'Retail markup', suf: '×', opts: { gt0: true } },
-  { key: 'commissionPct', group: 'markups', label: 'Platform commission', suf: '%', opts: { lt100: true } },
-  { key: 'taxOpsPct', group: 'markups', label: 'Tax and operations buffer', suf: '%', opts: { lt100: true } },
+  { key: 'markupWholesale', group: 'markups', label: 'Wholesale markup', suf: '×', dp: 1, opts: { gt0: true } },
+  { key: 'markupRetail', group: 'markups', label: 'Retail markup', suf: '×', dp: 1, opts: { gt0: true } },
+  { key: 'commissionPct', group: 'markups', label: 'Platform commission', suf: '%', dp: 1, opts: { lt100: true } },
+  { key: 'taxOpsPct', group: 'markups', label: 'Tax and operations buffer', suf: '%', dp: 1, opts: { lt100: true } },
 ]);
 
 const PART_LABEL = { min: 'Min', max: 'Max', def: 'Default' };

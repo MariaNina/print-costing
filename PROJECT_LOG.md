@@ -31,6 +31,13 @@ _Last updated: 2026-12-19 16:40 (UTC+08)_
 ## Change Log
 <!-- Newest first. One entry per change set / commit / push. -->
 
+### 2026-12-19 22:30 — FE-005/006: Settings and History screens (Patrick, FE-005, FE-006)
+- **Commit:** (this commit) on `feature/FE-005-006-settings-history` · pushed: yes · PR: see GitHub (open, not merged)
+- **Changed:** new `src/ui/screens/settings.js` + `settings-model.js` (four groups, filament table/cards + inline row / bottom sheet editor, inline validation, auto-save, Reset, Import / Export settings / Export everything, fee method, rounding, failed-print allowance, delete guard); `src/ui/screens/history.js` + `history-model.js` (newest-first paged list, search, read-only quote view from the saved snapshot, Duplicate preview → save as new quote); `src/app/reprice.js` (saved inputs → engine → quote draft), `src/app/storage-ready.js` (opens storage once, on demand); `src/ui/components/dom.js` (createElement/textContent helpers, icons, download); `src/ui/shell.js` (routes settings / history / history/<id> to the screens, small diff); `src/ui/styles/main.css` (chevron, saved pulse). Tests: `tests/unit/ui/*` (settings/history view logic, 1,000-quote paging), `tests/unit/app/reprice.test.js` (Duplicate + AC-004 through storage), `tests/helpers/quotes.js`, `tests/e2e/settings-history.spec.js`.
+- **Why:** FE-005 (REQ-016/018/021/023/024/026/027/034/040/047), FE-006 (REQ-041/044, AC-004), D-007 items 4–6, REQ-048 responsive.
+- **Deferred:** theme preference stays in localStorage — storage has no meta write API and the theme must apply before IndexedDB opens (no flash); move later via a storage `setPreference`. Duplicate shows a priced preview on the History route and saves it as a new quote; handing it to the Result step waits for the quote flow PR.
+- **Notes:** lint 0 problems; Vitest 21 files, 402 passed / 0 failed / 0 skipped. Playwright Chromium (all specs) 32 passed / 0 failed / 0 skipped, run against a manually started `vite preview` with the container's Chromium 1243 via `PW_CHROMIUM_PATH`; checked no horizontal scroll at 360/768/1024/1440/2560 for Settings, History, quote view.
+
 ### 2026-12-19 21:20 — INT-002: app glue (Plankton, INT-002)
 - **Commit:** `b0e385e` on `feature/INT-002-app-glue` · pushed: yes · PR: see GitHub (open, not merged)
 - **Changed:** new `src/app/settings-adapter.js` (toEngineSettings, toStoragePricingPatch, toEngineInput, material id helpers); `src/ocr/timeParser.js` delegates to engine `parseDuration`; `src/engine/decimal.js` money() exact via toFixed; `src/ocr/extract.js` capCandidates (MAX_COMBOS 4096) for row and time solves; tests in `tests/unit/app/`, engine, OCR parser/timeParser.

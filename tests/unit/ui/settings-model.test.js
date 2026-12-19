@@ -143,3 +143,11 @@ describe('formatting and status', () => {
     ]);
   });
 });
+
+describe('toInputText decimals', () => {
+  it('keeps at least dp decimals', () => {
+    expect(toInputText(2, { dp: 1 })).toBe('2.0');
+    expect(toInputText(13.5, { dp: 1 })).toBe('13.5');
+    expect(toInputText(1.95, { dp: 1 })).toBe('1.95');
+  });
+});
