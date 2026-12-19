@@ -13,7 +13,11 @@ let ocr = null;
 let warmed = false;
 /** Current read: { controller, name, url, step } or null. */
 let reading = null;
+/** True while a file is being checked, before `reading` is set (stops a second drop/paste racing in). */
+let starting = false;
 let rerender = () => {};
+
+const busy = () => Boolean(reading) || starting;
 
 const onStep1 = () => /^#\/new$/.test(window.location.hash) || window.location.hash === '';
 const go = (path) => { window.location.hash = `#/${path}`; };
@@ -35,8 +39,14 @@ function refuse(message) {
 
 /** Starts reading one image file (from Browse, drop or paste). */
 export async function readFile(file) {
-  if (reading) return;
-  const check = await validateImageFile(file);
+  if (busy()) return;
+  starting = true;
+  let check;
+  try {
+    check = await validateImageFile(file);
+  } finally {
+    starting = false;
+  }
   if (!check.ok) { refuse(check.message); return; }
   const name = file.name || `pasted-screenshot.${check.type === 'image/png' ? 'png' : 'jpg'}`;
   const url = URL.createObjectURL(file);
@@ -46,16 +56,26 @@ export async function readFile(file) {
   if (onStep1()) rerender();
   else go('new');
 
-  const ex = await client().readScreenshot(file, {
-    signal: controller.signal,
-    onProgress: (p) => {
-      if (!reading || reading.controller !== controller) return;
-      reading.step = Math.min(3, Math.max(1, p.step));
-      updateProgress();
-    },
-  });
-  if (!reading || reading.controller !== controller) return;
-  reading = null;
+  let ex;
+  let mine;
+  try {
+    ex = await client().readScreenshot(file, {
+      signal: controller.signal,
+      onProgress: (p) => {
+        if (!reading || reading.controller !== controller) return;
+        reading.step = Math.min(3, Math.max(1, p.step));
+        updateProgress();
+      },
+    });
+  } catch (e) {
+    // readScreenshot should answer with status 'error', but never leave step 1 on "Reading…".
+    log.error('ocr', 'Screenshot reading failed', { message: e?.message ?? String(e) });
+    ex = { status: 'error', message: 'The screenshot could not be read.' };
+  } finally {
+    mine = reading?.controller === controller;
+    if (mine) reading = null;
+  }
+  if (!mine) { URL.revokeObjectURL(url); return; }
 
   if (ex.status === 'cancelled') {
     URL.revokeObjectURL(url);
@@ -70,10 +90,32 @@ export async function readFile(file) {
     return;
   }
   quoteSession.startFromExtraction(ex, { name, url });
-  if (ex.status === 'ok') toast('Screenshot read');
-  else if (ex.status === 'partial') toast('Screenshot read', { icon: 'warning', text: 'Some values need typing.' });
-  else toast("Couldn't read this screenshot", { icon: 'error', text: 'Type the values.' });
-  go('review');
+  const done = ex.status === 'ok' ? ['Screenshot read', 'success', undefined]
+    : ex.status === 'partial' ? ['Screenshot read', 'warning', 'Some values need typing.']
+      : ["Couldn't read this screenshot", 'error', 'Type the values.'];
+  if (onStep1()) {
+    toast(done[0], { icon: done[1], text: done[2] });
+    go('review');
+    return;
+  }
+  // The user moved on (Settings, History…) while it was reading: don't pull them away (PR #7 review).
+  rerender();
+  reviewToast(done[0], { icon: done[1], text: done[2] });
+}
+
+/** Toast with a "Review" button, for a read that finished while the user was on another screen. */
+function reviewToast(title, { icon, text }) {
+  const phone = window.matchMedia('(max-width: 767px)').matches;
+  return Popup.fire({
+    toast: true,
+    position: phone ? 'top' : 'top-end',
+    timer: 8000,
+    icon,
+    titleText: title,
+    text: text ? `${text} Open Review to check it.` : 'Open Review to check it.',
+    showConfirmButton: true,
+    confirmButtonText: 'Review',
+  }).then((r) => { if (r.isConfirmed) go('review'); });
 }
 
 function cancelRead() {
@@ -116,7 +158,7 @@ async function pasteFromButton() {
 /** Page-wide paste and drop on step 1 (installed once). */
 export function installNewQuoteHandlers(doc = document) {
   doc.addEventListener('paste', (e) => {
-    if (!onStep1() || reading) return;
+    if (!onStep1() || busy()) return;
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
     e.preventDefault();
@@ -137,7 +179,7 @@ export function installNewQuoteHandlers(doc = document) {
     if (!onStep1()) return;
     e.preventDefault();
     doc.querySelector('[data-testid="drop-zone"]')?.classList.remove('border-primary', 'bg-[var(--brand-tint)]');
-    if (reading) return;
+    if (busy()) return;
     const r = pickImageFile(e.dataTransfer);
     if (!r.ok) { refuse(r.message); return; }
     readFile(r.file);

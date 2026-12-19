@@ -10,5 +10,6 @@ The built site includes these components (licence texts for the OCR files are al
 | decimal.js | MIT |
 | Dexie | Apache-2.0 |
 | jsPDF | MIT |
+| Inter font (subset embedded in exported PDFs, `src/export/fonts/`; licence text in `src/export/fonts/OFL.txt`) | SIL OFL 1.1 |
 | SweetAlert2 | MIT |
 | Tailwind CSS, DaisyUI | MIT |

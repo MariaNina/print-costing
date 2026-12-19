@@ -152,6 +152,13 @@ describe('checkDetails (REQ-013, 032)', () => {
     expect(detailsBarMessage(r).text).toBe('Fix the 2 values marked in red to see prices.');
   });
 
+  it('quantity and order size are capped at 100,000 (PR #7 review)', () => {
+    expect(checkDetails(d({ qty: '100000', os: '100000' }), slots, ids).ok).toBe(true);
+    expect(checkDetails(d({ qty: '100001' }), slots, ids).errors.qty).toBe('The quantity can be at most 100,000.');
+    expect(checkDetails(d({ os: '99999999999999999999' }), slots, ids).errors.os).toBe('The order size can be at most 100,000.');
+    expect(MESSAGES.wholeMax('quantity')).toBe('The quantity can be at most 100,000.');
+  });
+
   it('every slot needs an existing material', () => {
     const s = sample01().slots;
     s[1].materialId = null;
