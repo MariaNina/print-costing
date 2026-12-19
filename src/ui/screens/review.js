@@ -200,7 +200,7 @@ export function renderReview({ bar }) {
     const th = parseDuration(form.time.v);
     fields.time.unit.textContent = th.ok ? `= ${th.display} h` : '';
 
-    checkLine(checkGrams, r.grams, r.grams ? `Slots ${g2(r.grams.sum)} g vs Total ${g2(r.grams.total)} g` : '');
+    checkLine(checkGrams, r.grams, r.grams ? `Slots ${g2(r.grams.sum)}\u00a0g vs Total ${g2(r.grams.total)}\u00a0g` : '');
     checkLine(checkTime, r.time, r.time ? r.time.message.replace(/ \(off by.*$/, '').replace('Plate times add up to', 'Plates').replace(' but Total time says ', ' vs Total ') : '');
 
     // Banners (max 2, DESIGN_SPEC §6.5)
