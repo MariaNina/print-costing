@@ -16,11 +16,14 @@ export const MESSAGES = Object.freeze({
   slotTwice: (n) => `Slot ${n} is listed twice.`,
   whole: 'Enter a whole number, 1 or more.',
   wholeBlank: (label) => `Enter the ${label}, a whole number, 1 or more.`,
+  wholeMax: (label) => `The ${label} can be at most 100,000.`,
   prep: 'Enter minutes, 0 or more.',
   material: 'Choose a material.',
 });
 
 export const ITEM_NAME_MAX = 120;
+/** Highest quantity per print / order size accepted (PR #7 review: no 1e20 orders). */
+export const PIECES_MAX = 100000;
 export const NOTES_MAX = 2000;
 
 const GRAMS_RE = /^\d+(\.\d+)?$/;
@@ -199,7 +202,7 @@ export function slotPricePerKg(slot, material) {
 }
 
 /**
- * Details validation (REQ-013, 032, 014): quantity and order size whole ≥ 1 (rejects 0, 1.5, blank),
+ * Details validation (REQ-013, 032, 014): quantity and order size whole 1–100,000 (rejects 0, 1.5, blank),
  * extra prep minutes ≥ 0 (blank = 0), a material for every slot.
  */
 export function checkDetails(details, slots = [], materialIds = null) {
@@ -208,6 +211,7 @@ export function checkDetails(details, slots = [], materialIds = null) {
     const s = str(v);
     if (s === '') return MESSAGES.wholeBlank(label);
     if (!WHOLE_RE.test(s) || Number(s) < 1) return MESSAGES.whole;
+    if (Number(s) > PIECES_MAX) return MESSAGES.wholeMax(label);
     return null;
   };
   const q = whole(details.qty, 'quantity');

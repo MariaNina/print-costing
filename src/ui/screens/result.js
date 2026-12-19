@@ -3,11 +3,15 @@
 // direct and e-commerce profit are net of packaging and platform fees, D-007/D-008).
 // Every visit re-prices the current quote with the live settings (instant recalculation, REQ-038).
 import { quoteSession } from '../../app/quote-session.js';
-import { loadQuoteSettings } from '../../app/quote-settings.js';
+import { loadQuoteSettings, openStorage } from '../../app/quote-settings.js';
 import { checkReview, checkDetails, priceQuote, highlightTier } from '../../app/quote-model.js';
+import { buildQuoteDraft } from '../../app/quote-draft.js';
+import { copyText, buildCsv, exportFileName } from '../../export/index.js';
 import { log } from '../../log/index.js';
 import { h, icon, heading } from '../dom.js';
 import { setActionBar, button } from '../components/action-bar.js';
+import { toast, Popup } from '../components/toasts.js';
+import { downloadBlob, copyToClipboard } from '../download.js';
 import { peso, pesoRange, pesoRate, grams as fmtGrams, markup, pct1, isLoss } from '../format.js';
 import { noQuoteView } from './review.js';
 import { reviewBlockedView } from './details.js';
@@ -41,8 +45,13 @@ export function resultViewModel(result, settings, { form, details, materials }) 
     highlighted: key === hl,
     badge: key === hl ? (result.highlightTier ? 'Your order type' : 'Main price') : null,
     headline: peso(x.headline.rounded),
+    value: x.headline.rounded,
+    min: x.min.display,
+    max: x.max.display,
     range: `Range ${pesoRange(x.min.display, x.max.display)}`,
     order: key === 'direct' || key === 'ecommerce',
+    profitLabel: key === 'direct' || key === 'ecommerce' ? 'Net profit \u00b7 order' : 'Profit \u00b7 piece',
+    marginValue: x.marginPct ? x.marginPct.display : null,
     profit: key === 'direct' || key === 'ecommerce' ? x.profit.perOrder.display : x.profit.perPiece.display,
     margin: x.marginPct ? `${x.marginPct.display}%` : '—',
     profitBasis: key === 'direct'
@@ -76,6 +85,8 @@ export function resultViewModel(result, settings, { form, details, materials }) 
     `Quantity ${Number(details.qty)} per print`, `Order of ${os}`].filter(Boolean).join(' \u00b7 ');
   return {
     title: details.name.trim() || 'Untitled quote',
+    untitled: !details.name.trim(),
+    itemName: details.name.trim(),
     meta,
     notes: details.notes.trim(),
     stats: [
@@ -88,6 +99,12 @@ export function resultViewModel(result, settings, { form, details, materials }) 
     cards,
     lines,
     total: { batch: cb.hardCost.display, piece: cp.hardCost.display },
+    // Plain values for the exports (src/export: copy text, CSV, PDF).
+    quantity: Number(details.qty),
+    orderSize: os,
+    grams: totalGrams.toFixed(2),
+    printHours: used.printHours.display,
+    engineVersion: result.engineVersion,
     footnote: `Print hours = ${String(form.time.v).trim()} + ${prepMin} min prep. Lines are rounded for display; totals use full precision.`,
   };
 }
@@ -108,7 +125,7 @@ function priceCard(c) {
   h('div', { class: 'text-sm text-base-content/70', testid: 'price-basis', text: c.basis }),
   h('div', 'mt-auto pt-3',
     h('div', 'border-t border-base-300 pt-3 grid grid-cols-2 gap-2 text-sm',
-      h('div', '', h('div', { class: 'text-base-content/70', text: c.order ? 'Net profit \u00b7 order' : 'Profit \u00b7 piece' }), money(c.profit, 'price-profit')),
+      h('div', '', h('div', { class: 'text-base-content/70', text: c.profitLabel }), money(c.profit, 'price-profit')),
       h('div', '', h('div', { class: 'text-base-content/70', text: 'Margin' }),
         h('div', { class: 'text-base font-semibold tabular-nums whitespace-nowrap', testid: 'price-margin', text: c.margin }))),
     c.profitBasis ? h('div', { class: 'text-xs text-base-content/70 mt-1', testid: 'price-profit-basis', text: c.profitBasis }) : null));
@@ -177,12 +194,12 @@ export function renderResult({ bar }) {
       button('Go to Details', { cls: 'btn btn-primary', testid: 'btn-go-details', onClick: () => go('details') }));
   }
 
-  // Back + the FE-004 actions (save, copy, PDF, CSV) will join this bar.
-  setActionBar(bar, { left: [button('Back', { cls: 'btn btn-outline', testid: 'btn-back', onClick: () => go('details') })] });
+  const back = () => button('Back', { cls: 'btn btn-outline', testid: 'btn-back', onClick: () => go('details') });
+  setActionBar(bar, { left: [back()] });
   const holder = h('div', { class: 'contents', testid: 'view-result' },
     h('div', { class: 'flex items-center gap-2 py-6 text-base-content/70', attrs: { role: 'status' } },
       h('span', { class: 'loading loading-spinner loading-sm', attrs: { 'aria-hidden': 'true' } }), heading('Pricing…', 'text-base font-normal')));
-  loadQuoteSettings().then(({ settings }) => {
+  loadQuoteSettings().then(({ settings, fromDefaults }) => {
     const out = priceQuote(form, d, settings);
     if (!out.ok) {
       log.warn('quote', 'Quote could not be priced', { codes: out.errors.map((e) => e.code) });
@@ -195,8 +212,134 @@ export function renderResult({ bar }) {
       retail: out.result.tiers.retail.headline.rounded,
     });
     const focused = document.activeElement === document.querySelector('#main h1');
-    holder.replaceChildren(resultView(vm));
+    const view = resultView(vm);
+    // PR #7 review: Result is where people quote from, so repeat the default-prices warning here.
+    if (fromDefaults) view.prepend(defaultsAlert());
+    holder.replaceChildren(view);
     if (focused) holder.querySelector('h1')?.focus();
+    const draft = () => buildQuoteDraft({ form, details: d, extraction: quoteSession.extraction, out, storageSettings: settings });
+    setActionBar(bar, { left: [back()], right: resultActions(vm, { draft, fromDefaults }) });
   });
   return holder;
+}
+
+function defaultsAlert() {
+  return h('div', { class: 'alert alert-warning rounded-xl py-2 text-sm items-start grid-flow-col justify-items-start text-left', testid: 'alert-defaults', attrs: { role: 'alert' } },
+    icon('warn', 'w-5 h-5 shrink-0'),
+    h('span', { text: 'Saved settings could not be opened. These prices use the default materials and prices.' }));
+}
+
+// ---- Result actions (FE-004, REQ-039; DESIGN_SPEC §11.5 action bar).
+
+/** Disables a button and shows a spinner while `work` runs (its own request only). */
+async function busyWhile(btn, work) {
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.setAttribute('aria-busy', 'true');
+  const spin = h('span', { class: 'loading loading-spinner loading-xs', attrs: { 'aria-hidden': 'true' } });
+  btn.prepend(spin);
+  try {
+    await work();
+  } finally {
+    spin.remove();
+    btn.removeAttribute('aria-busy');
+    btn.disabled = false;
+  }
+}
+
+function failed(title, text) {
+  Popup.fire({ icon: 'error', titleText: title, text });
+}
+
+export async function copyPrices(vm) {
+  const text = copyText(vm);
+  if (await copyToClipboard(text)) {
+    log.info('export', 'Prices copied');
+    toast('Prices copied');
+    return;
+  }
+  // Last resort: show the text so it can be copied by hand.
+  log.warn('export', 'Clipboard not available; showing the text to copy');
+  Popup.fire({ icon: 'info', titleText: 'Copy the prices', text: 'Your browser blocked copying. Select the text and copy it.', input: 'textarea', inputValue: text, inputAttributes: { readonly: 'readonly', 'aria-label': 'Prices to copy' } });
+}
+
+async function exportPdf(vm) {
+  const now = new Date();
+  const name = exportFileName(vm.itemName, 'pdf', now);
+  try {
+    const { quotePdfBlob } = await import('../../export/pdf.js');
+    downloadBlob(quotePdfBlob(vm, { now }), name);
+  } catch (e) {
+    log.error('export', 'PDF export failed', { message: e?.message ?? String(e) });
+    failed("Couldn't make the PDF", 'Try again. If it keeps failing, export the CSV instead.');
+    return;
+  }
+  log.info('export', 'PDF exported');
+  toast('PDF exported', { text: name });
+}
+
+function exportCsv(vm) {
+  const now = new Date();
+  const name = exportFileName(vm.itemName, 'csv', now);
+  downloadBlob(new Blob([buildCsv(vm, { now })], { type: 'text/csv;charset=utf-8' }), name);
+  log.info('export', 'CSV exported');
+  toast('CSV exported', { text: name });
+}
+
+async function saveQuote({ draft, fromDefaults }, btn) {
+  if (fromDefaults) {
+    failed("Couldn't save this quote", 'Saved settings could not be opened, so History is not available in this browser right now. Export a PDF or CSV instead.');
+    return;
+  }
+  const st = await openStorage();
+  if (!st) {
+    failed("Couldn't save this quote", 'This browser is blocking site storage. Export a PDF or CSV instead.');
+    return;
+  }
+  let r;
+  try {
+    r = await st.saveQuote(draft());
+  } catch (e) {
+    log.error('storage', 'Quote could not be saved', { message: e?.message ?? String(e) });
+    failed("Couldn't save this quote", e?.message ?? 'Try again.');
+    return;
+  }
+  if (!r.ok) {
+    log.error('storage', 'Quote rejected by storage', { errors: r.errors.slice(0, 5) });
+    failed("Couldn't save this quote", `${r.errors[0]?.path ?? 'quote'} ${r.errors[0]?.message ?? 'is not valid'}.`);
+    return;
+  }
+  quoteSession.markSaved();
+  log.info('storage', 'Quote saved', { id: r.id });
+  setSaved(btn);
+  toast('Quote saved to History');
+}
+
+function setSaved(btn) {
+  btn.replaceChildren(icon('ok'), 'Saved');
+  btn.disabled = true;
+  btn.title = 'Saved to History. Change the quote to save it again.';
+}
+
+/** Action bar buttons: Copy prices · Export PDF · Export CSV · Save quote (phones: ⋯ More menu). */
+export function resultActions(vm, ctx) {
+  const run = (fn) => (e) => { const b = e.currentTarget; busyWhile(b, () => fn(b)); };
+  const copy = run(() => copyPrices(vm));
+  const pdf = run(() => exportPdf(vm));
+  const csv = run(() => exportCsv(vm));
+  const closeMenu = () => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); };
+  const item = (label, testid, fn) => h('li', '', button(label, { cls: 'min-h-[2.75rem]', testid, onClick: (e) => { fn(e); closeMenu(); } }));
+  const more = h('div', 'dropdown dropdown-top dropdown-end sm:hidden',
+    h('div', { class: 'btn btn-outline btn-square', testid: 'btn-more', tabIndex: 0, attrs: { role: 'button', 'aria-label': 'More actions', 'aria-haspopup': 'menu' } }, '⋯'),
+    h('ul', { class: 'dropdown-content menu bg-base-100 rounded-box border border-base-300 shadow-lg w-52 p-2 mb-2 z-30', tabIndex: 0 },
+      item('Copy prices', 'menu-copy', copy), item('Export PDF', 'menu-export-pdf', pdf), item('Export CSV', 'menu-export-csv', csv)));
+  const save = button('Save quote', { cls: 'btn btn-primary max-sm:flex-1', testid: 'btn-save', onClick: (e) => { const b = e.currentTarget; busyWhile(b, () => saveQuote(ctx, b)).then(() => { if (quoteSession.saved) setSaved(b); }); } });
+  if (quoteSession.saved) setSaved(save);
+  return [
+    more,
+    button('Copy prices', { cls: 'btn btn-ghost hidden sm:inline-flex', testid: 'btn-copy', onClick: copy }),
+    button('Export PDF', { cls: 'btn btn-outline hidden sm:inline-flex', testid: 'btn-export-pdf', onClick: pdf }),
+    button('Export CSV', { cls: 'btn btn-outline hidden sm:inline-flex', testid: 'btn-export-csv', onClick: csv }),
+    save,
+  ];
 }

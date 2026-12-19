@@ -8,6 +8,7 @@ const state = {
   extraction: null,  // what OCR read before edits (audit, saved by FE-004)
   image: null,       // { name, url } object URL of the screenshot, never uploaded
   memory: {},        // slot number → material id picked in this tab (REQ-012, before any save)
+  savedKey: null,    // signature of the form + details last saved (Save quote shows "Saved")
 };
 
 export const quoteSession = {
@@ -16,6 +17,12 @@ export const quoteSession = {
   get extraction() { return state.extraction; },
   get image() { return state.image; },
   get memory() { return state.memory; },
+
+  /** Signature of the current quote's values; changes whenever Review or Details change. */
+  key() { return state.form ? JSON.stringify([state.form, state.details]) : null; },
+  /** True when the current values were already saved in this tab. */
+  get saved() { return state.savedKey !== null && state.savedKey === this.key(); },
+  markSaved() { state.savedKey = this.key(); },
 
   /** Starts a quote from an OCR Extraction and the screenshot file. */
   startFromExtraction(extraction, image, { revoke = (u) => URL.revokeObjectURL(u) } = {}) {
@@ -46,5 +53,6 @@ export const quoteSession = {
     state.details = null;
     state.extraction = null;
     state.image = null;
+    state.savedKey = null;
   },
 };
