@@ -4,9 +4,9 @@
 // All user and imported text goes in through textContent (SEC-001 SEC-05).
 import { log } from '../../log/index.js';
 import { storageReady } from '../../app/storage-ready.js';
-import { readBackupText } from '../../storage/index.js';
+import { readBackupText, validateBackup } from '../../storage/index.js';
 import { Popup, toast } from '../components/toasts.js';
-import { downloadText, errorLine, h, icon } from '../components/dom.js';
+import { downloadText, errorLine, h, icon, onLeave } from '../components/dom.js';
 import {
   MACHINE_FIELDS, RANGES, autoDepreciation, checkRange, countErrors, deleteBlockedText, feesTooHigh,
   fieldMessage, floorUsers, formatPeso, lastExportText, materialToDraft, parseField, saveStatusText,
@@ -14,6 +14,7 @@ import {
 } from './settings-model.js';
 
 const SAVE_DELAY_MS = 350;
+const FEE_PAIR = { commissionPct: 'taxOpsPct', taxOpsPct: 'commissionPct' };
 const mq = (q) => window.matchMedia(q).matches;
 const isPhone = () => mq('(max-width: 767px)');
 const isWide = () => mq('(min-width: 1024px)');
@@ -53,7 +54,8 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
     importProblems: null, // { fileName, lines }
     justSaved: false,
   };
-  const timers = new Map();
+  const timers = new Map(); // field key → { id, fn } (pending debounced save)
+  const rechecks = new Map(); // range key → re-runs that row's checks (cross-field fees rule)
   const badges = new Map();
 
   // ---------- status chip + group badges
@@ -112,12 +114,36 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
     }
   }
 
+  // A pending save always runs, even after the user has left Settings (D-007(4)); leaving
+  // flushes it at once (see onLeave below), so the next screen reads the new value.
   function saveLater(key, fn) {
-    clearTimeout(timers.get(key));
-    timers.set(key, setTimeout(() => {
+    cancelSave(key);
+    const id = setTimeout(() => {
       timers.delete(key);
-      if (root.isConnected) fn();
-    }, SAVE_DELAY_MS));
+      fn();
+    }, SAVE_DELAY_MS);
+    timers.set(key, { id, fn });
+  }
+
+  function cancelSave(key) {
+    clearTimeout(timers.get(key)?.id);
+    timers.delete(key);
+  }
+
+  /** Drops every pending save (the values are about to be replaced). */
+  function cancelAllSaves() {
+    for (const t of timers.values()) clearTimeout(t.id);
+    timers.clear();
+  }
+
+  /** Runs every pending save now. */
+  function flushSaves() {
+    const pending = [...timers.values()];
+    timers.clear();
+    for (const t of pending) {
+      clearTimeout(t.id);
+      t.fn();
+    }
   }
 
   // ---------- field error rendering (in place, so typing keeps focus)
@@ -166,7 +192,7 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
       renderFieldErrors(key);
       refreshStatus();
       if (!r.code) saveLater(key, () => onValid(r.value));
-      else clearTimeout(timers.get(key));
+      else cancelSave(key);
     });
     const lab = h('label', { class: 'block text-sm font-medium mb-1', text: label, attrs: { for: `f-${key}` } });
     const out = h('div', { class: 'min-w-0' }, lab, wrap, slot, help ? h('p', { class: 'text-sm text-base-content/70 mt-1', text: help }) : null);
@@ -209,10 +235,19 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
       setErrors(key, msgs);
       renderFieldErrors(key, msgs.length && r.ok ? { max: true } : r.bad);
       refreshStatus();
-      if (!msgs.length) saveLater(key, () => save('pricing', { [key]: r.value }, key));
-      else clearTimeout(timers.get(key));
+      if (!msgs.length) {
+        saveLater(key, async () => {
+          const ok = await save('pricing', { [key]: r.value }, key);
+          // Commission + tax must stay under 100%: once one side is saved, re-check the other
+          // side, so its error clears (and its typed value saves) without retyping.
+          const other = FEE_PAIR[key];
+          if (ok && other && st.errors.get(other)?.length) rechecks.get(other)?.();
+        });
+      }
+      else cancelSave(key);
     };
     Object.values(cells).forEach((i) => i.addEventListener('input', onInput));
+    rechecks.set(key, onInput);
     const grid = stacked ? 'grid-cols-3' : 'grid-cols-3 md:grid-cols-[minmax(0,1fr)_repeat(3,6.5rem)]';
     const row = h('div', { class: `grid ${grid} gap-x-2 gap-y-1 items-center py-1`, testid: `range-${key}` },
       h('div', { class: `${stacked ? 'col-span-3' : 'col-span-3 md:col-span-1'} min-w-0` },
@@ -780,10 +815,16 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
     });
     if (r.isDenied) return doExport(false);
     if (!r.isConfirmed) return undefined;
-    await st.storage.resetToDefaults();
-    log.info('settings', 'Settings reset to defaults');
-    await reload();
-    toast('Settings reset to defaults');
+    try {
+      cancelAllSaves();
+      await st.storage.resetToDefaults();
+      log.info('settings', 'Settings reset to defaults');
+      await reload();
+      toast('Settings reset to defaults');
+    } catch (e) {
+      log.error('settings', `Reset failed: ${e?.message ?? e}`);
+      toast('Reset failed', { icon: 'error', text: `${e?.message ?? 'See Activity for details.'} Your settings were not changed.` });
+    }
     return undefined;
   }
 
@@ -796,12 +837,14 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
 
   async function importFile(file) {
     const fileName = String(file.name ?? 'file');
-    const parsed = await st.storage.parseBackup(file);
+    // Read the file once: the same parsed data is validated and, on failure, used to name the
+    // file's filaments in the problem list (plain text only).
+    const raw = await readBackupText(file);
+    const list = raw.ok && Array.isArray(raw.data?.data?.materials) ? raw.data.data.materials : [];
+    const names = list.map((m) => (typeof m?.name === 'string' ? m.name.slice(0, 60) : ''));
+    const parsed = raw.ok ? validateBackup(raw.data) : raw;
     if (!parsed.ok) {
-      // Name the file's filaments in the problem list (plain text only).
-      const raw = await readBackupText(file);
-      const list = raw.ok && Array.isArray(raw.data?.data?.materials) ? raw.data.data.materials : [];
-      const materials = list.map((m) => ({ name: typeof m?.name === 'string' ? m.name.slice(0, 60) : '' }));
+      const materials = names.map((name) => ({ name }));
       st.importProblems = { fileName, lines: storageErrorLines(parsed.errors, { materials }) };
       renderBanner();
       log.warn('settings', `Import rejected: ${parsed.errors.length} problem(s)`);
@@ -826,6 +869,7 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
     if (r.isDenied) return doExport(all);
     if (!r.isConfirmed) return undefined;
     try {
+      cancelAllSaves(); // the import replaces every setting; an older typed value must not win
       const res = await st.storage.importBackup(parsed.backup);
       log.info('settings', all ? `Backup restored: ${res.quotesAdded} quotes added, ${res.quotesSkipped} skipped` : 'Settings imported');
       await reload();
@@ -868,6 +912,7 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
     st.errors.clear();
     st.groupOf.clear();
     errorSlots.clear();
+    rechecks.clear();
     badges.clear();
     summaries.clear();
     summaryEls.clear();
@@ -884,8 +929,8 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
   // Crossing 768 / 1024 px (rotate, resize): accordion and filament layout follow.
   const onBreakpoint = () => {
     if (!root.isConnected) {
-      mqPhone.removeEventListener('change', onBreakpoint);
-      mqWide.removeEventListener('change', onBreakpoint);
+      mqPhone.removeEventListener?.('change', onBreakpoint);
+      mqWide.removeEventListener?.('change', onBreakpoint);
       return;
     }
     if (!st.s) return;
@@ -899,6 +944,13 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
   const mqWide = window.matchMedia('(min-width: 1024px)');
   mqPhone.addEventListener?.('change', onBreakpoint);
   mqWide.addEventListener?.('change', onBreakpoint);
+
+  // Leaving Settings (route change): save what is pending now and drop the screen-size listeners.
+  onLeave(root, () => {
+    flushSaves();
+    mqPhone.removeEventListener?.('change', onBreakpoint);
+    mqWide.removeEventListener?.('change', onBreakpoint);
+  });
 
   refreshStatus();
   getStorage()

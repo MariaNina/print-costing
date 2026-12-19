@@ -1,5 +1,6 @@
 // Small DOM helpers for screens. Text always goes in through textContent / setAttribute,
 // never innerHTML (SEC-001 SEC-05).
+import { log } from '../../log/index.js';
 
 /**
  * @param {string} tag
@@ -79,4 +80,28 @@ export function downloadText(fileName, text, type = 'application/json') {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ---------- view lifecycle: the shell calls leaveView() on the old view before it swaps routes.
+const leaveHooks = new WeakMap();
+
+/** Registers `fn` to run when the shell replaces `view` (route change). */
+export function onLeave(view, fn) {
+  const list = leaveHooks.get(view) ?? [];
+  list.push(fn);
+  leaveHooks.set(view, list);
+}
+
+/** Runs and forgets the leave hooks of `view`. Safe to call on any node, or twice. */
+export function leaveView(view) {
+  const list = view ? leaveHooks.get(view) : undefined;
+  if (!list) return;
+  leaveHooks.delete(view);
+  for (const fn of list) {
+    try {
+      fn();
+    } catch (e) {
+      log.error('ui', `Leaving a view failed: ${e?.message ?? e}`);
+    }
+  }
 }

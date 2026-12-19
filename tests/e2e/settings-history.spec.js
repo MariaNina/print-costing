@@ -26,6 +26,18 @@ const tariff = (page) => page.locator('#f-tariffPerKwh');
 test.describe('Settings (FE-005)', () => {
   test.beforeEach(async ({ page }) => page.setViewportSize({ width: 1440, height: 900 }));
 
+  test('an edit made right before leaving Settings is still saved (review fix)', async ({ page }) => {
+    const check = watch(page);
+    await page.goto('./#/settings');
+    await expect(tariff(page)).toBeVisible();
+    await tariff(page).fill('16.25');
+    await page.evaluate(() => { window.location.hash = '#/history'; }); // well inside the 350 ms debounce
+    await expect(page.getByTestId('view-history')).toBeVisible();
+    await page.goto('./#/settings');
+    await expect(tariff(page)).toHaveValue('16.25');
+    check();
+  });
+
   test('four groups, auto-save, inline validation, saved values survive a reload', async ({ page }) => {
     const check = watch(page);
     await page.goto('./#/settings');

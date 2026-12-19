@@ -6,7 +6,7 @@ import { log } from '../../log/index.js';
 import { storageReady } from '../../app/storage-ready.js';
 import { repriceDuplicate } from '../../app/reprice.js';
 import { toast } from '../components/toasts.js';
-import { h, icon } from '../components/dom.js';
+import { h, icon, onLeave } from '../components/dom.js';
 import {
   PAGE_SIZE, clampPage, countText, pageCount, pagerItems, quoteViewModel, rowValues, showingText,
 } from './history-model.js';
@@ -15,6 +15,9 @@ const SEARCH_DELAY_MS = 200;
 
 // Kept while the app is open so "Back to history" returns to the same page and search.
 const listState = { term: '', page: 1 };
+
+/** Compares the settings that go into a quote snapshot. */
+const settingsKey = (s) => JSON.stringify([s.materials, s.printerProfile, s.pricingSettings]);
 
 function heading(text, cls = 'text-2xl font-semibold leading-tight') {
   const h1 = h('h1', { class: `${cls} outline-none`, text });
@@ -207,6 +210,12 @@ export function createHistoryView({ getStorage = storageReady, navigate = (hash)
     body.replaceChildren(table(rows, term), cards(rows, term), matched ? pager(page, pages, offset, rows.length, matched, term) : h('span'));
   }
 
+  // Leaving History: a pending search must not repaint (and read storage for) a gone view.
+  onLeave(root, () => {
+    clearTimeout(timer);
+    seq += 1;
+  });
+
   getStorage()
     .then((s) => {
       storage = s;
@@ -302,8 +311,8 @@ export function createQuoteView(id, { duplicate = false, getStorage = storageRea
     }
     // Duplicate: saved inputs × today's settings (the original is never written to).
     const input = await storage.duplicateQuoteInput(q.id);
-    const settings = await storage.getSettings();
-    const priced = repriceDuplicate(input, settings);
+    let settings = await storage.getSettings();
+    let priced = repriceDuplicate(input, settings);
     if (!priced.ok) {
       log.warn('history', `Duplicate of quote ${q.id} not priced: ${priced.errors.map((e) => e.code).join(', ')}`);
       toast('Can’t duplicate this quote', { icon: 'error', text: priced.message });
@@ -313,19 +322,37 @@ export function createQuoteView(id, { duplicate = false, getStorage = storageRea
       body.replaceChildren(open);
       return;
     }
-    const preview = {
-      ...priced.draft,
-      createdAt: now(),
-      settingsSnapshot: { materials: settings.materials, printerProfile: settings.printerProfile, pricingSettings: settings.pricingSettings, resolved: priced.draft.resolved },
+    const savedOn = quoteViewModel(q).meta.replace(/^Saved /, '').split(' · ')[0];
+    const previewVm = () => {
+      const vm = quoteViewModel({
+        ...priced.draft,
+        createdAt: now(),
+        settingsSnapshot: { materials: settings.materials, printerProfile: settings.printerProfile, pricingSettings: settings.pricingSettings, resolved: priced.draft.resolved },
+      });
+      vm.meta = `Copy of the quote saved ${savedOn} · priced with today’s settings · not saved yet`;
+      return vm;
     };
-    const vm = quoteViewModel(preview);
-    vm.meta = `Copy of the quote saved ${quoteViewModel(q).meta.replace(/^Saved /, '').split(' · ')[0]} · priced with today’s settings · not saved yet`;
     badge.replaceChildren(h('span', { class: 'badge badge-warning gap-1 h-8 px-3 text-sm', text: 'Not saved yet', testid: 'badge-unsaved' }));
     const saveB = h('button', { class: 'btn btn-primary btn-sm max-md:h-11 max-sm:flex-1', attrs: { type: 'button' }, testid: 'btn-save-copy' }, icon('check', 'w-4 h-4'), 'Save as new quote');
     const cancel = h('a', { class: 'btn btn-ghost btn-sm max-md:h-11 max-sm:flex-1', attrs: { href: `#/history/${q.id}` }, text: 'Cancel' });
     saveB.addEventListener('click', async () => {
       saveB.disabled = true;
       try {
+        // storage.saveQuote snapshots the settings at save time. If they changed since the
+        // preview (e.g. in another tab), re-price and show the new numbers instead of saving
+        // results that disagree with the snapshot (AC-004).
+        const latest = await storage.getSettings();
+        if (settingsKey(latest) !== settingsKey(settings)) {
+          const again = repriceDuplicate(input, latest);
+          if (!again.ok) throw new Error(again.message);
+          settings = latest;
+          priced = again;
+          render(previewVm());
+          saveB.disabled = false;
+          log.info('history', `Settings changed while duplicating quote ${q.id}; preview re-priced`);
+          toast('Settings changed', { icon: 'info', text: 'The copy was re-priced with the latest settings. Check it, then save again.' });
+          return;
+        }
         const res = await storage.saveQuote(priced.draft);
         if (!res.ok) throw new Error(res.errors.map((e) => `${e.path}: ${e.message}`).join('; '));
         log.info('history', `Quote ${q.id} duplicated as ${res.id}`);
@@ -338,7 +365,7 @@ export function createQuoteView(id, { duplicate = false, getStorage = storageRea
       }
     });
     action.replaceChildren(cancel, saveB);
-    render(vm);
+    render(previewVm());
   }
 
   load().catch((e) => errorBox(body, e, 'This quote could not be loaded'));

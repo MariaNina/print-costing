@@ -2,6 +2,7 @@
 import { QUOTE_STEPS } from '../app/index.js';
 import { createSettingsView } from './screens/settings.js';
 import { createHistoryView, createQuoteView } from './screens/history.js';
+import { leaveView } from './components/dom.js';
 
 const VIEW_TITLES = { history: 'History', settings: 'Settings' };
 
@@ -85,6 +86,8 @@ export function renderRoute(doc, route) {
     title = VIEW_TITLES[route.name];
     region.hidden = true;
   }
+  // Let the old view finish pending saves and drop its listeners before it is replaced.
+  for (const old of main.children) leaveView(old);
   const view = screenFor(route) ?? placeholder(title);
   view.dataset.testid ??= `view-${route.name}`;
   main.replaceChildren(view);
