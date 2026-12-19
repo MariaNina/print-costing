@@ -1,5 +1,7 @@
 // App shell: nav state, step bar and placeholder views for each route.
 import { QUOTE_STEPS } from '../app/index.js';
+import { createSettingsView } from './screens/settings.js';
+import { createHistoryView, createQuoteView } from './screens/history.js';
 
 const VIEW_TITLES = { history: 'History', settings: 'Settings' };
 
@@ -54,6 +56,17 @@ function placeholder(title) {
   return wrap;
 }
 
+/** Built screens (FE-005 Settings, FE-006 History); other routes keep the placeholder. */
+function screenFor(route) {
+  if (route.name === 'settings') return createSettingsView();
+  if (route.name === 'history' && route.id) {
+    const [id, flag] = route.id.split('?');
+    return createQuoteView(id, { duplicate: flag === 'duplicate' });
+  }
+  if (route.name === 'history') return createHistoryView();
+  return null;
+}
+
 /**
  * Renders a route into the shell.
  * @returns {string} the view title (used for document.title)
@@ -72,8 +85,8 @@ export function renderRoute(doc, route) {
     title = VIEW_TITLES[route.name];
     region.hidden = true;
   }
-  const view = placeholder(title);
-  view.dataset.testid = `view-${route.name}`;
+  const view = screenFor(route) ?? placeholder(title);
+  view.dataset.testid ??= `view-${route.name}`;
   main.replaceChildren(view);
   doc.title = `${title} · Sukat3D`;
   return title;
