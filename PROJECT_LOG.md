@@ -31,6 +31,12 @@ _Last updated: 2026-12-19 16:40 (UTC+08)_
 ## Change Log
 <!-- Newest first. One entry per change set / commit / push. -->
 
+### 2026-12-19 21:20 — INT-002: app glue (Plankton, INT-002)
+- **Commit:** `b0e385e` on `feature/INT-002-app-glue` · pushed: yes · PR: see GitHub (open, not merged)
+- **Changed:** new `src/app/settings-adapter.js` (toEngineSettings, toStoragePricingPatch, toEngineInput, material id helpers); `src/ocr/timeParser.js` delegates to engine `parseDuration`; `src/engine/decimal.js` money() exact via toFixed; `src/ocr/extract.js` capCandidates (MAX_COMBOS 4096) for row and time solves; tests in `tests/unit/app/`, engine, OCR parser/timeParser.
+- **Why:** review carry-overs from API-002, DB-002 and SCR-002 assigned to INT-002.
+- **Notes:** lint 0 problems; Vitest 304 passed / 0 failed / 0 skipped. Storage seed defaults cost samples 01–03 exactly as EXPECTED.md (sample-01: ₱306.82 batch, ₱76.71/pc, ₱155/265/280/345). saveQuote already stores `draft.resolved` on main (tested) — nothing to change. Pending: log persistence waits for PR #4 (log module). `src/app/index.js` left untouched so PR #4 merges cleanly; the adapter is imported by path until then.
+
 ### 2026-12-19 16:40 — API-002: costing engine (Squidward, API-002)
 - **Commit:** `b5280c6` on `feature/API-002-costing-engine` · pushed: yes · PR: https://github.com/MariaNina/print-costing/pull/1 (open, not merged)
 - **Changed:** `src/engine/` costing.js, validate.js, duration.js, settings.js, decimal.js, index.js (343 lines); `tests/unit/engine.test.js`.
