@@ -328,7 +328,7 @@ export function resultActions(vm, ctx) {
   const pdf = run(() => exportPdf(vm));
   const csv = run(() => exportCsv(vm));
   const closeMenu = () => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); };
-  const item = (label, testid, fn) => h('li', '', button(label, { cls: 'min-h-[2.75rem]', testid, onClick: (e) => { fn(e); closeMenu(); } }));
+  const item = (label, testid, fn) => h('li', '', button(label, { cls: 'min-h-11', testid, onClick: (e) => { fn(e); closeMenu(); } }));
   const more = h('div', 'dropdown dropdown-top dropdown-end sm:hidden',
     h('div', { class: 'btn btn-outline btn-square', testid: 'btn-more', tabIndex: 0, attrs: { role: 'button', 'aria-label': 'More actions', 'aria-haspopup': 'menu' } }, '⋯'),
     h('ul', { class: 'dropdown-content menu bg-base-100 rounded-box border border-base-300 shadow-lg w-52 p-2 mb-2 z-30', tabIndex: 0 },
