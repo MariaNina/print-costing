@@ -3,7 +3,7 @@
 > Single source of truth for status, plan and history. Read this before resuming work.
 
 ## Current Status
-_Last updated: 2026-12-19 16:40 (UTC+08)_
+_Last updated: 2026-12-19 23:40 (UTC+08)_
 
 - **Phase:** Phase 4 Build — scaffold in place (OPS-002 part 1)
 - **State:** Scaffold builds and passes lint, Vitest (2/2), Playwright Chromium (1/1) and `npm run package`. Modules are empty placeholders for their owners. CI/Release workflows written but never run (no GitHub repo yet).
@@ -30,6 +30,13 @@ _Last updated: 2026-12-19 16:40 (UTC+08)_
 
 ## Change Log
 <!-- Newest first. One entry per change set / commit / push. -->
+
+### 2026-12-19 23:40 — FE-004: result actions + PR #7 review fixes (Patrick, FE-004)
+- **Commit:** see branch `feature/FE-004-result-actions` · pushed: yes · PR: FE-004 (open, not merged)
+- **Changed:** `src/export/` (new): `text.js` Copy prices text, `csv.js` CSV (UTF-8 BOM, CRLF, RFC 4180, formula-safe text cells, money as plain numbers), `filename.js` (`sukat3d-<slug>-YYYY-MM-DD.<ext>`, PHT dates), `pdf.js` branded A4 PDF with jsPDF (lazy `import()` chunk, `doc.text()` + vector shapes only), `pdf-text.js`, `fonts/inter-pdf.js` (Inter subset with ₱, tabular digits; built by `scripts/make-pdf-font.py`; OFL in `fonts/OFL.txt`), `stubs/unused-jspdf-dep.js`; `src/app/quote-draft.js` (storage draft: inputs, extracted, resolved, results, summary); `src/ui/download.js` (download + clipboard with execCommand fallback); `src/ui/screens/result.js` action bar (Copy · PDF · CSV · Save; phones ⋯ More menu), default-prices alert, Save → "Saved" until the quote changes; `src/app/quote-session.js` saved marker; `src/ui/screens/new-quote.js` and `src/app/quote-model.js` review fixes; `vite.config.js` (stub html2canvas/dompurify/canvg, chunk warning 600 kB); `THIRD_PARTY_NOTICES.md` (Inter). Tests: `tests/unit/export/*`, `tests/unit/app/quote-draft.test.js`, `tests/unit/ui/new-quote-read.test.js`, `tests/unit/ui/download.test.js`, `tests/helpers/sample01.js`, `tests/e2e/result-actions.spec.js`, quantity cap in `quote-model.test.js`.
+- **Why:** FE-004 / REQ-039 (Save quote, Copy prices, Export PDF, Export CSV) and Mikasa's PR #7 non-blocking items 1, 3, 4, 5, 6.
+- **Deferred:** PR #7 item 2 (`quote-settings.js` should use `storageReady()` from PR #6) waits for #6. `summaryFromResult`/`resolvedFromResult` duplicate `src/app/reprice.js` from #6 — merge into one module once both are on main. Save → History screen assertion in e2e waits for #6 (e2e checks IndexedDB for now).
+- **Notes:** lint 0 problems; Vitest 427 passed / 0 failed / 0 skipped; Playwright Chromium 44/44 locally against `vite preview --port 4195` with PW_CHROMIUM_PATH. PDF chunk ≈514 kB (182 kB gzip), not in the first load (e2e asserts it is requested only on Export PDF). CSV numbers are left unquoted on purpose (RFC 4180 allows it; quoted numbers import as text when LibreOffice's "quoted field as text" is on); all text cells are quoted.
 
 ### 2026-12-19 22:10 — FE-002/003: quote flow (Patrick, FE-002 + FE-003)
 - **Commit:** see branch `feature/FE-002-003-quote-flow` · pushed: yes · PR: FE-002/003 (open, not merged)
