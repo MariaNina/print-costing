@@ -37,6 +37,12 @@ _Last updated: 2026-12-19 16:40 (UTC+08)_
 - **Why:** pure costing engine per API_CONTRACT v1.1.0 (D-007, D-008: slot useRefill, net profit for direct/e-commerce, 0 g slots ignored for power, plate-time tolerance 1 min/plate).
 - **Notes:** lint 0 problems; Vitest 88 passed / 0 failed / 0 skipped; Playwright Chromium 1 passed / 0 failed / 0 skipped. ENGINE_VERSION 1.1.0. Serena not reachable from the cloud clone.
 
+### 2026-12-19 00:35 — DB-002: browser storage layer (Sandy, DB-002)
+- **Commit:** `cbfcff6` on `feature/DB-002-storage-layer` · pushed: yes · PR to `main` (not merged)
+- **Changed:** `src/storage/` — `constants.js`, `defaults.js` (seed), `db.js` (Dexie v1 stores), `migrate.js` (shared pure steps), `validate.js` (settings rules + cross-checks), `quote-shape.js` (quote shape/limits), `backup.js` (safe read, validate, export format), `storage.js` (API), `index.js` (public entry, `getStorage()`); tests in `tests/unit/storage/` + v1 full-backup fixture; ESLint `no-eval`/`no-implied-eval`/`no-new-func` on `src/storage`.
+- **Why:** persisted settings and quotes for all screens; saved quotes keep their snapshot (AC-004); import hardened per SEC-001 SEC-04; D-007 (4) auto-save, (5) export everything / merge quotes by uid, (6) floor-delete guard.
+- **Notes:** Lint 0 problems; Vitest 80 passed / 0 failed / 0 skipped (78 storage + 2 smoke), Node 22 container. Storage keeps the DATA_DICTIONARY shape (numeric ids, `tariffPerKwh`, ranges `{min,max,def}`, `roundingStep` 0 = none); the engine contract (API_CONTRACT §3) uses string ids, `tariffPerKWh`, `default`, `priceRounding` null — a storage→engine settings adapter is still needed (owner to decide: UI/app layer). Quote `createdAt` is exported as epoch ms (only `exportedAt` is ISO with offset).
+
 ### 2026-12-19 00:10 — OPS-002: project scaffold (Eren, OPS-002)
 - **Commit:** `9698d15` (main) · pushed: no (no remote yet)
 - **Changed:** full scaffold per ARCHITECTURE §3: Vite + Tailwind/DaisyUI Sukat3D theme, deps, placeholder modules, ESLint boundaries, Vitest + Playwright smoke tests, CSP meta, SW stub, .gitignore/.gitattributes, ci.yml + release.yml (from DEVOPS_PLAN), run.bat + serve.cjs, make-local-zip.
