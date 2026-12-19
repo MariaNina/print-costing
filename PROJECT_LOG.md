@@ -31,6 +31,12 @@ _Last updated: 2026-12-19 16:40 (UTC+08)_
 ## Change Log
 <!-- Newest first. One entry per change set / commit / push. -->
 
+### 2026-12-19 22:10 — FE-002/003: quote flow (Patrick, FE-002 + FE-003)
+- **Commit:** see branch `feature/FE-002-003-quote-flow` · pushed: yes · PR: FE-002/003 (open, not merged)
+- **Changed:** new `src/app/quote-model.js` (pure view logic: form from OCR extraction, Review/Details validation, REQ-009 checks via `ocr.checkConsistency`, slot memory, engine input, `priceQuote` through `settings-adapter`), `src/app/quote-session.js` (in-memory current quote), `src/app/quote-settings.js` (opens storage once; falls back to default settings with a warning when IndexedDB is blocked); screens `src/ui/screens/new-quote.js`, `review.js`, `details.js`, `result.js`, `quote-flow.js`; helpers `src/ui/dom.js`, `src/ui/format.js`, `src/ui/components/action-bar.js`, `fields.js`; `src/ui/shell.js` `renderRoute(doc, route, views)` + `viewKey`; `index.html` sticky action bar `#bar` in the dock; `src/main.js` wires the views and page-wide paste/drop. Tests: `tests/unit/app/quote-model.test.js`, `tests/unit/ui/format.test.js`, `tests/unit/ui/result-view.test.js`, `tests/e2e/quote-flow.spec.js`.
+- **Why:** FE-002 (New quote + Review) and FE-003 (Details + Result) per UX-002 / DESIGN_SPEC §11, real engine, storage and OCR modules.
+- **Notes:** lint 0 problems; Vitest 386 passed / 0 failed / 0 skipped; Playwright Chromium 39/39 locally (incl. sample-01 typed → ₱306.82 / ₱76.71 / ₱155.00·₱265.00·₱280.00·₱345.00, sample-01 OCR via Browse, REQ-013 quantity validation, 360–2560 px no horizontal scroll, 44 px targets on phones). Deferred to FE-004: Save quote, Copy prices, Export PDF/CSV (Result bar has Back only for now). Slot memory reads storage (written on save, O-7) plus picks made in this tab. Step-bar steps are not clickable yet (Back/Next only).
+
 ### 2026-12-19 21:20 — INT-002: app glue (Plankton, INT-002)
 - **Commit:** `b0e385e` on `feature/INT-002-app-glue` · pushed: yes · PR: see GitHub (open, not merged)
 - **Changed:** new `src/app/settings-adapter.js` (toEngineSettings, toStoragePricingPatch, toEngineInput, material id helpers); `src/ocr/timeParser.js` delegates to engine `parseDuration`; `src/engine/decimal.js` money() exact via toFixed; `src/ocr/extract.js` capCandidates (MAX_COMBOS 4096) for row and time solves; tests in `tests/unit/app/`, engine, OCR parser/timeParser.
