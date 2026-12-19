@@ -68,11 +68,20 @@ function screenFor(route) {
   return null;
 }
 
+/** View key for a route: 'new' | 'review' | 'details' | 'result' | 'history' | 'settings'. */
+export function viewKey(route) {
+  return route.name === 'quote' ? QUOTE_STEPS[route.step - 1].path : route.name;
+}
+
 /**
  * Renders a route into the shell.
+ * @param {Document} doc
+ * @param {object} route from parseHash
+ * @param {Record<string, (ctx: { doc: Document, route: object, bar: HTMLElement }) => HTMLElement>} [views]
+ *   screen renderers by view key; a route without one shows the placeholder
  * @returns {string} the view title (used for document.title)
  */
-export function renderRoute(doc, route) {
+export function renderRoute(doc, route, views = {}) {
   const main = doc.getElementById('main');
   const region = doc.getElementById('stepbar-region');
   setActiveNav(doc, route.name);
@@ -88,7 +97,14 @@ export function renderRoute(doc, route) {
   }
   // Let the old view finish pending saves and drop its listeners before it is replaced.
   for (const old of main.children) leaveView(old);
-  const view = screenFor(route) ?? placeholder(title);
+  // Each view owns the sticky action bar; start every route with it empty and hidden.
+  const bar = doc.getElementById('bar');
+  if (bar) {
+    bar.replaceChildren();
+    bar.hidden = true;
+  }
+  const render = views[viewKey(route)];
+  const view = (render ? render({ doc, route, bar }) : null) ?? screenFor(route) ?? placeholder(title);
   view.dataset.testid ??= `view-${route.name}`;
   main.replaceChildren(view);
   doc.title = `${title} · Sukat3D`;
