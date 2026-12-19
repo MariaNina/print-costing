@@ -1,0 +1,430 @@
+{
+  "format": "print-costing-backup",
+  "schemaVersion": 1,
+  "appVersion": "1.0.0",
+  "exportedAt": "2026-12-18T10:00:00+08:00",
+  "scope": "all",
+  "data": {
+    "materials": [
+      {
+        "id": 1,
+        "name": "PETG Basic",
+        "spoolPricePerKg": 499,
+        "refillPricePerKg": null,
+        "useRefill": false,
+        "powerProfile": "PETG",
+        "floorMaterialId": 2,
+        "premiumPct": 0,
+        "sortOrder": 1,
+        "isSeed": true
+      },
+      {
+        "id": 2,
+        "name": "PLA Lite",
+        "spoolPricePerKg": 640,
+        "refillPricePerKg": null,
+        "useRefill": false,
+        "powerProfile": "PLA",
+        "floorMaterialId": null,
+        "premiumPct": 0,
+        "sortOrder": 2,
+        "isSeed": true
+      },
+      {
+        "id": 3,
+        "name": "PLA Silk+",
+        "spoolPricePerKg": 680,
+        "refillPricePerKg": null,
+        "useRefill": false,
+        "powerProfile": "PLA",
+        "floorMaterialId": null,
+        "premiumPct": 0,
+        "sortOrder": 3,
+        "isSeed": true
+      },
+      {
+        "id": 4,
+        "name": "PLA Basic",
+        "spoolPricePerKg": 699,
+        "refillPricePerKg": 599,
+        "useRefill": false,
+        "powerProfile": "PLA",
+        "floorMaterialId": null,
+        "premiumPct": 0,
+        "sortOrder": 4,
+        "isSeed": true
+      },
+      {
+        "id": 5,
+        "name": "PLA Matte",
+        "spoolPricePerKg": 699,
+        "refillPricePerKg": 599,
+        "useRefill": false,
+        "powerProfile": "PLA",
+        "floorMaterialId": null,
+        "premiumPct": 0,
+        "sortOrder": 5,
+        "isSeed": true
+      },
+      {
+        "id": 6,
+        "name": "PETG HF",
+        "spoolPricePerKg": 699,
+        "refillPricePerKg": null,
+        "useRefill": false,
+        "powerProfile": "PETG",
+        "floorMaterialId": 2,
+        "premiumPct": 0,
+        "sortOrder": 6,
+        "isSeed": true
+      },
+      {
+        "id": 7,
+        "name": "PLA Pure",
+        "spoolPricePerKg": 949,
+        "refillPricePerKg": 849,
+        "useRefill": false,
+        "powerProfile": "PLA",
+        "floorMaterialId": null,
+        "premiumPct": 10,
+        "sortOrder": 7,
+        "isSeed": true
+      }
+    ],
+    "printerProfiles": [
+      {
+        "id": 1,
+        "name": "My printer",
+        "isActive": 1,
+        "tariffPerKwh": 13,
+        "powerProfiles": [
+          {
+            "key": "PLA",
+            "watts": 200
+          },
+          {
+            "key": "PETG",
+            "watts": 250
+          }
+        ],
+        "printerPrice": 50919,
+        "serviceLifeHours": 3000,
+        "depreciationMode": "auto",
+        "depreciationOverridePerHour": null
+      }
+    ],
+    "pricingSettings": {
+      "packagingDirect": {
+        "min": 10,
+        "max": 20,
+        "def": 15
+      },
+      "packagingCourier": {
+        "min": 25,
+        "max": 40,
+        "def": 30
+      },
+      "markupWholesale": {
+        "min": 1.9,
+        "max": 2.1,
+        "def": 2
+      },
+      "markupRetail": {
+        "min": 3,
+        "max": 3.8,
+        "def": 3.4
+      },
+      "commissionPct": {
+        "min": 12,
+        "max": 15,
+        "def": 13.5
+      },
+      "taxOpsPct": {
+        "min": 3,
+        "max": 5,
+        "def": 4
+      },
+      "roundingStep": 5,
+      "feeMethod": "addOnTop",
+      "failedPrintAllowancePct": 0
+    },
+    "slotMemory": [
+      {
+        "slot": 1,
+        "materialId": 4
+      },
+      {
+        "slot": 2,
+        "materialId": 4
+      }
+    ],
+    "quotes": [
+      {
+        "uid": "3b241101-e2bb-4255-8caf-4136c566a962",
+        "schemaVersion": 1,
+        "appVersion": "1.0.0",
+        "engineVersion": "1.0.0",
+        "createdAt": 1797559200000,
+        "itemName": "Sample one",
+        "notes": "",
+        "source": "ocr",
+        "duplicatedFromUid": null,
+        "extracted": {
+          "totalGrams": 202.94,
+          "rawTimeText": "8h25m"
+        },
+        "inputs": {
+          "job": {
+            "slots": [
+              {
+                "slot": 1,
+                "grams": 200.04
+              },
+              {
+                "slot": 2,
+                "grams": 2.9
+              }
+            ],
+            "totalGrams": 202.94,
+            "plates": [
+              {
+                "plate": 1,
+                "hours": 4.25
+              },
+              {
+                "plate": 2,
+                "hours": 4.1667
+              }
+            ],
+            "totalHours": 8.41667
+          },
+          "slotMaterials": [
+            {
+              "slot": 1,
+              "materialId": 4,
+              "materialName": "PLA Basic",
+              "useRefill": false
+            },
+            {
+              "slot": 2,
+              "materialId": 4,
+              "materialName": "PLA Basic",
+              "useRefill": false
+            }
+          ],
+          "quantity": 4,
+          "orderSize": 1,
+          "orderType": null,
+          "extraPrepMinPerPlate": 0,
+          "warnings": []
+        },
+        "settingsSnapshot": {
+          "snapshotVersion": 1,
+          "materials": [
+            {
+              "id": 1,
+              "name": "PETG Basic",
+              "nameKey": "petg basic",
+              "spoolPricePerKg": 499,
+              "refillPricePerKg": null,
+              "useRefill": false,
+              "powerProfile": "PETG",
+              "floorMaterialId": 2,
+              "premiumPct": 0,
+              "sortOrder": 1,
+              "isSeed": true,
+              "createdAt": 1797559200000,
+              "updatedAt": 1797559200000
+            },
+            {
+              "id": 2,
+              "name": "PLA Lite",
+              "nameKey": "pla lite",
+              "spoolPricePerKg": 640,
+              "refillPricePerKg": null,
+              "useRefill": false,
+              "powerProfile": "PLA",
+              "floorMaterialId": null,
+              "premiumPct": 0,
+              "sortOrder": 2,
+              "isSeed": true,
+              "createdAt": 1797559200000,
+              "updatedAt": 1797559200000
+            },
+            {
+              "id": 3,
+              "name": "PLA Silk+",
+              "nameKey": "pla silk+",
+              "spoolPricePerKg": 680,
+              "refillPricePerKg": null,
+              "useRefill": false,
+              "powerProfile": "PLA",
+              "floorMaterialId": null,
+              "premiumPct": 0,
+              "sortOrder": 3,
+              "isSeed": true,
+              "createdAt": 1797559200000,
+              "updatedAt": 1797559200000
+            },
+            {
+              "id": 4,
+              "name": "PLA Basic",
+              "nameKey": "pla basic",
+              "spoolPricePerKg": 699,
+              "refillPricePerKg": 599,
+              "useRefill": false,
+              "powerProfile": "PLA",
+              "floorMaterialId": null,
+              "premiumPct": 0,
+              "sortOrder": 4,
+              "isSeed": true,
+              "createdAt": 1797559200000,
+              "updatedAt": 1797559200000
+            },
+            {
+              "id": 5,
+              "name": "PLA Matte",
+              "nameKey": "pla matte",
+              "spoolPricePerKg": 699,
+              "refillPricePerKg": 599,
+              "useRefill": false,
+              "powerProfile": "PLA",
+              "floorMaterialId": null,
+              "premiumPct": 0,
+              "sortOrder": 5,
+              "isSeed": true,
+              "createdAt": 1797559200000,
+              "updatedAt": 1797559200000
+            },
+            {
+              "id": 6,
+              "name": "PETG HF",
+              "nameKey": "petg hf",
+              "spoolPricePerKg": 699,
+              "refillPricePerKg": null,
+              "useRefill": false,
+              "powerProfile": "PETG",
+              "floorMaterialId": 2,
+              "premiumPct": 0,
+              "sortOrder": 6,
+              "isSeed": true,
+              "createdAt": 1797559200000,
+              "updatedAt": 1797559200000
+            },
+            {
+              "id": 7,
+              "name": "PLA Pure",
+              "nameKey": "pla pure",
+              "spoolPricePerKg": 949,
+              "refillPricePerKg": 849,
+              "useRefill": false,
+              "powerProfile": "PLA",
+              "floorMaterialId": null,
+              "premiumPct": 10,
+              "sortOrder": 7,
+              "isSeed": true,
+              "createdAt": 1797559200000,
+              "updatedAt": 1797559200000
+            }
+          ],
+          "printerProfile": {
+            "id": 1,
+            "name": "My printer",
+            "isActive": 1,
+            "tariffPerKwh": 13,
+            "powerProfiles": [
+              {
+                "key": "PLA",
+                "watts": 200
+              },
+              {
+                "key": "PETG",
+                "watts": 250
+              }
+            ],
+            "printerPrice": 50919,
+            "serviceLifeHours": 3000,
+            "depreciationMode": "auto",
+            "depreciationOverridePerHour": null,
+            "createdAt": 1797559200000,
+            "updatedAt": 1797559200000
+          },
+          "pricingSettings": {
+            "key": "current",
+            "packagingDirect": {
+              "min": 10,
+              "max": 20,
+              "def": 15
+            },
+            "packagingCourier": {
+              "min": 25,
+              "max": 40,
+              "def": 30
+            },
+            "markupWholesale": {
+              "min": 1.9,
+              "max": 2.1,
+              "def": 2
+            },
+            "markupRetail": {
+              "min": 3,
+              "max": 3.8,
+              "def": 3.4
+            },
+            "commissionPct": {
+              "min": 12,
+              "max": 15,
+              "def": 13.5
+            },
+            "taxOpsPct": {
+              "min": 3,
+              "max": 5,
+              "def": 4
+            },
+            "roundingStep": 5,
+            "feeMethod": "addOnTop",
+            "failedPrintAllowancePct": 0,
+            "updatedAt": 1797559200000
+          },
+          "resolved": {
+            "depreciationPerHour": 17,
+            "wattsUsed": 200,
+            "powerProfileUsed": "PLA",
+            "tariffPerKwh": 13
+          }
+        },
+        "results": {
+          "engineVersion": "1.0.0",
+          "cost": {
+            "batch": {
+              "electricity": {
+                "exact": "21.883333333333333",
+                "display": "21.88"
+              },
+              "hardCost": {
+                "exact": "306.82",
+                "display": "306.82"
+              }
+            }
+          },
+          "tiers": {
+            "wholesale": {
+              "headline": {
+                "exact": "153.41",
+                "display": "153.41",
+                "rounded": "155"
+              }
+            }
+          }
+        },
+        "summary": {
+          "quantity": 4,
+          "wholesale": 155,
+          "retail": 265,
+          "directOrder": 280,
+          "ecommerce": 345
+        }
+      }
+    ]
+  }
+}
