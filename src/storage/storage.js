@@ -33,6 +33,9 @@ export function mapDbError(e) {
   return e;
 }
 
+/** DATA_DICTIONARY / SEC-04: History holds at most LIMITS.quotes quotes (DEF-L006). */
+export const quoteLimitMessage = (max = LIMITS.quotes) => `History is full: it holds at most ${max.toLocaleString('en-US')} saved quotes. Export everything to keep a backup; use Export PDF or CSV for this quote.`;
+
 const SETTINGS_TABLES = ['materials', 'printerProfiles', 'pricingSettings', 'slotMemory'];
 
 const MATERIAL_FIELDS = ['name', 'spoolPricePerKg', 'refillPricePerKg', 'useRefill', 'powerProfile', 'floorMaterialId', 'premiumPct', 'sortOrder'];
@@ -67,12 +70,14 @@ const bySort = (a, b) => a.sortOrder - b.sortOrder || a.id - b.id;
 
 /**
  * Creates a storage instance. Options (mostly for tests): name, indexedDB, IDBKeyRange,
- * now() → epoch ms, uuid() → UUID v4, persist() → Promise<boolean>, appVersion, onVersionChange().
+ * now() → epoch ms, uuid() → UUID v4, persist() → Promise<boolean>, appVersion, onVersionChange(),
+ * maxQuotes (default LIMITS.quotes).
  */
 export function createStorage(options = {}) {
   const now = options.now ?? (() => Date.now());
   const uuid = options.uuid ?? (() => crypto.randomUUID());
   const appVersion = options.appVersion ?? APP_VERSION;
+  const maxQuotes = options.maxQuotes ?? LIMITS.quotes;
   const persist = options.persist ?? (() => globalThis.navigator?.storage?.persist?.() ?? Promise.resolve(false));
   const db = createDb({ name: options.name ?? DB_NAME, indexedDB: options.indexedDB, IDBKeyRange: options.IDBKeyRange });
 
@@ -319,15 +324,22 @@ export function createStorage(options = {}) {
           let skipped = 0;
           if (backup.quotes) {
             const existing = new Set(await db.quotes.orderBy('uid').keys());
+            const fresh = [];
             for (const q of backup.quotes) {
               if (existing.has(q.uid)) {
                 skipped += 1;
                 continue;
               }
               existing.add(q.uid);
-              await db.quotes.add(structuredClone(q));
-              added += 1;
+              fresh.push(structuredClone(q));
             }
+            const count = existing.size - fresh.length;
+            if (count + fresh.length > maxQuotes) {
+              throw new StorageError('QUOTE_LIMIT', `This backup would make ${(count + fresh.length).toLocaleString('en-US')} saved quotes; History holds at most ${maxQuotes.toLocaleString('en-US')}. Nothing was changed.`);
+            }
+            // One bulk write instead of one add per quote (5,000+ quote restores, DEF-L001).
+            for (let i = 0; i < fresh.length; i += 1000) await db.quotes.bulkAdd(fresh.slice(i, i + 1000));
+            added = fresh.length;
           }
           const quotesText = backup.quotes ? `, ${added} quotes (${skipped} already here, skipped)` : '';
           return {
@@ -356,6 +368,7 @@ export function createStorage(options = {}) {
       const t = now();
       try {
         return await db.transaction('rw', db.quotes, db.slotMemory, db.materials, db.printerProfiles, db.pricingSettings, async () => {
+          if ((await db.quotes.count()) >= maxQuotes) throw new StorageError('QUOTE_LIMIT', quoteLimitMessage(maxQuotes));
           const s = await readSettings();
           const snapshot = {
             snapshotVersion: SCHEMA_VERSION,
@@ -415,14 +428,25 @@ export function createStorage(options = {}) {
       return { total, items };
     },
 
-    /** Case-insensitive "contains" search on item name, newest first. Blank term = full list. */
+    /**
+     * Case-insensitive "contains" search on item name, newest first. Blank term = full list.
+     * DEF-L004: matches on the stored lowercase `itemNameKey` index with key-only cursors (no
+     * record is read or cloned), then reads only the page of records shown.
+     */
     async searchQuotes(term, { offset = 0, limit = 15 } = {}) {
       const key = typeof term === 'string' ? term.trim().toLowerCase().slice(0, LIMITS.itemName) : '';
       if (!key) return api.listQuotes({ offset, limit });
-      const coll = () => db.quotes.orderBy('createdAt').reverse().filter((q) => q.itemNameKey.includes(key));
-      const total = await coll().count();
-      const items = await coll().offset(offset).limit(limit).toArray();
-      return { total, items };
+      return db.transaction('r', db.quotes, async () => {
+        const byName = db.quotes.orderBy('itemNameKey');
+        const [names, ids] = await Promise.all([byName.keys(), byName.primaryKeys()]);
+        const hits = new Set();
+        for (let i = 0; i < names.length; i += 1) if (names[i].includes(key)) hits.add(ids[i]);
+        if (!hits.size) return { total: 0, items: [] };
+        const newest = await db.quotes.orderBy('createdAt').reverse().primaryKeys();
+        const ordered = newest.filter((id) => hits.has(id));
+        const page = ordered.slice(offset, offset + limit);
+        return { total: ordered.length, items: await db.quotes.bulkGet(page) };
+      });
     },
 
     /**

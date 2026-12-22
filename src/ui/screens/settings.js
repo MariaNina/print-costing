@@ -842,7 +842,7 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
     const raw = await readBackupText(file);
     const list = raw.ok && Array.isArray(raw.data?.data?.materials) ? raw.data.data.materials : [];
     const names = list.map((m) => (typeof m?.name === 'string' ? m.name.slice(0, 60) : ''));
-    const parsed = raw.ok ? validateBackup(raw.data) : raw;
+    const parsed = raw.ok ? validateBackup(raw.data, { bytes: raw.bytes }) : raw;
     if (!parsed.ok) {
       const materials = names.map((name) => ({ name }));
       st.importProblems = { fileName, lines: storageErrorLines(parsed.errors, { materials }) };

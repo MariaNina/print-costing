@@ -15,7 +15,7 @@ function watch(page) {
 async function restoreBackup(page, n) {
   await page.goto('./#/settings');
   await expect(page.getByTestId('card-filaments')).toBeVisible();
-  await page.getByTestId('import-file').setInputFiles({ name: 'print-costing-all-2026-12-18-1405.json', mimeType: 'application/json', buffer: Buffer.from(backupJson(n)) });
+  await page.getByTestId('import-file').setInputFiles({ name: 'print-costing-backup-2026-12-18-1405.json', mimeType: 'application/json', buffer: Buffer.from(backupJson(n)) });
   await expect(page.getByRole('heading', { name: 'Restore this backup?' })).toBeVisible();
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Backup restored' })).toBeVisible();
