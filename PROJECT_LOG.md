@@ -3,7 +3,7 @@
 > Single source of truth for status, plan and history. Read this before resuming work.
 
 ## Current Status
-_Last updated: 2026-12-19 23:40 (UTC+08)_
+_Last updated: 2026-12-22 19:55 (UTC+08)_
 
 - **Phase:** Phase 4 Build — scaffold in place (OPS-002 part 1)
 - **State:** Scaffold builds and passes lint, Vitest (2/2), Playwright Chromium (1/1) and `npm run package`. Modules are empty placeholders for their owners. CI/Release workflows written but never run (no GitHub repo yet).
@@ -22,7 +22,7 @@ _Last updated: 2026-12-19 23:40 (UTC+08)_
 - **Run / build / test (PowerShell: use `npm.cmd`):** `npm ci` · `npm run dev` · `npm run lint` · `npm test` · `npm run build` · `npx playwright install chromium` then `npm run test:e2e -- --project=chromium` (or `--project=msedge` on Windows) · `npm run package` → `release/print-costing-vX.Y.Z-local.zip` + `.sha256`.
 - **OCR files:** `scripts/copy-ocr-assets.mjs` copies worker, the 3 LSTM `.wasm.js` cores (relaxed-SIMD, SIMD, plain) and `eng.traineddata.gz` into `public/ocr/` on postinstall and prebuild. `public/ocr/` is git-ignored; never edit by hand.
 - **CSP:** meta tag injected only in production build (`vite.config.js` plugin). Playwright smoke test asserts it plus no console errors and no requests to other origins.
-- **Service worker:** `public/sw.js` is a stub (no fetch handler); registered only in production at the base path. Real precache/update prompt comes later.
+- **Service worker:** source `src/sw/sw.js`; the build plugin `scripts/build/sw-plugin.js` writes `dist/sw.js` with a hashed precache manifest (`scripts/build/precache.js`). Cache `print-costing-precache-<version>`, old ones deleted on activate; updates wait for the "A new version is ready. Reload now?" toast (`src/sw/register-sw.js`). Registered only in production at the base path. CSP lives in `scripts/build/csp.js` (copies in `local/serve.cjs` and `local/run.bat` are unit-tested to match).
 - **Import boundaries:** enforced in `eslint.config.js` with `no-restricted-imports` per module.
 - **npm 11 install scripts:** `allowScripts` in package.json denies `core-js` and `tesseract.js` postinstall (donation banners only). Our own postinstall still runs.
 - **Gotchas:** if Playwright's browser download is blocked, set `PW_CHROMIUM_PATH` to an installed Chromium executable. `local/run.bat` must stay CRLF (`.gitattributes`).
@@ -30,6 +30,14 @@ _Last updated: 2026-12-19 23:40 (UTC+08)_
 
 ## Change Log
 <!-- Newest first. One entry per change set / commit / push. -->
+
+### 2026-12-22 19:55 — Phase 5 fixes: offline use, update prompt, start-up checks, local server hardening (Eren, DEF-001..004, DEF-008, DEF-L003)
+- **Commit:** see branch `fix/offline-hosting` · pushed: yes · PR: (see below)
+- **Changed:** `src/sw/sw.js` (new, replaces the `public/sw.js` stub): precaches index.html, all `assets/` (incl. the lazy PDF chunk and the preprocess worker), manifest, icon, `ocr/worker.min.js`, `ocr/lang/eng.traineddata.gz` and the one WASM core this browser will load (same feature test as tesseract.js; any other core is cached on first use). Same-origin, in-scope GETs only; navigations get the cached index.html. Unchanged files are copied from the old cache on update. No `skipWaiting` on install; `SKIP_WAITING` message only after the user presses Reload; `clients.claim()` only on the very first install. `scripts/build/precache.js` + `sw-plugin.js` (manifest at build time, no Workbox / new deps). `src/sw/register-sw.js`: update flow + "Ready to work offline" / "A new version is ready" / "No update available" (DEBUG) log entries. `src/ui/components/update-prompt.js`: toast "A new version is ready. Reload now?" (Reload / Later, no timer). `src/app/browser-support.js` + `index.html` `#boot-msg` + `main.css`: unsupported-browser message (IndexedDB, Workers, OffscreenCanvas, createImageBitmap, WebAssembly, structuredClone, crypto.randomUUID) and a static run.bat hint that shows when opened via `file://`; `src/main.js` boots only when the check passes. `scripts/build/csp.js`: CSP meta now first element of `<head>`. `local/serve.cjs`: GET/HEAD only (405 + `Allow`), `X-Content-Type-Options: nosniff`, site CSP header, `Referrer-Policy: no-referrer`, refuses `..`, `\`, `:`, NUL; exports its handler. `local/run.bat` (PowerShell server): same rules. `playwright.config.js`: `PW_PORT`.
+- **Tests:** Vitest `tests/unit/hosting/*` (precache manifest, CSP placement + equality across build/serve.cjs/run.bat, server methods/headers/traversal, SW registration/update flow, browser check, update prompt). Playwright `tests/e2e/offline.spec.js`: offline reload after first load + OCR sample-01 + PDF export with `context.setOffline(true)`; update prompt Reload/Later against a copy of dist served by `serve.cjs`; CSP first; no-IndexedDB / no-OffscreenCanvas / `file://` messages. `shell.spec.js` log-order check made robust to background log entries.
+- **Why:** QA-REG-001 DEF-001 (High), DEF-002, DEF-003, DEF-004 (SEC-14), DEF-008; QA-LOAD-MNK DEF-L003; SEC-13 #1–3.
+- **Deferred:** SW kill switch for the rollback runbook (SEC-13 #4); the PowerShell server changes in `run.bat` are not run on Windows (no Windows here) — TC-136/TC-137 PowerShell half still need Nina's PC; warm-load timing (TC-163/TC-189, ≤ 1 s) to be re-measured by QA.
+- **Notes:** lint 0; Vitest 526 passed / 0 failed / 0 skipped; Playwright Chromium 60/60 against `vite preview --port 4221` (offline + shell specs also 93/93 with `--repeat-each=3`). First visit now also downloads ≈ 4.0 MB of precache (app 0.5 MB + model 2.9 MB + one 3.9 MB core uncompressed; most of it the same files the OCR warm-up already loads, revalidated with `cache: 'no-cache'`).
 
 ### 2026-12-19 23:40 — FE-004: result actions + PR #7 review fixes (Patrick, FE-004)
 - **Commit:** see branch `feature/FE-004-result-actions` · pushed: yes · PR: https://github.com/MariaNina/print-costing/pull/8 (open, not merged)
