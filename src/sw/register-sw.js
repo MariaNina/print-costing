@@ -49,7 +49,7 @@ export async function registerServiceWorker({
     if (!worker || prompted === worker) return;
     prompted = worker;
     log.info('update', 'A new version is ready');
-    let answer = null;
+    let answer;
     try { answer = await promptUpdate(); } catch { answer = null; }
     if (answer === true) {
       accepted = true;
