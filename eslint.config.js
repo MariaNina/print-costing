@@ -20,7 +20,7 @@ export default [
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   { files: ['local/**/*.cjs'], languageOptions: { sourceType: 'commonjs', globals: globals.node } },
-  { files: ['public/sw.js'], languageOptions: { globals: globals.serviceworker } },
+  { files: ['src/sw/sw.js'], languageOptions: { sourceType: 'script', globals: globals.serviceworker } },
   {
     files: ['src/engine/**'],
     rules: boundary([

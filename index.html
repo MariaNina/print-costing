@@ -8,7 +8,15 @@
     <link rel="manifest" href="manifest.webmanifest" />
   </head>
   <body class="bg-base-200 text-base-content">
-    <div id="app" class="min-h-dvh flex flex-col">
+    <!-- Start-up message (DEF-003). Static, so it also shows when the page is opened from a folder
+         (file://), where no script or stylesheet loads; #app is `hidden` for that case only (main.css
+         shows it). main.js removes this box once the app starts, or fills it in when the browser
+         lacks a feature. main.css keeps it invisible for a few seconds while the app starts. -->
+    <div id="boot-msg" class="boot-msg" role="alert" data-testid="boot-msg">
+      <h1 data-boot="title">Sukat3D could not start</h1>
+      <p data-boot="text">If you opened index.html from a folder (the address starts with file://), close this tab and double-click run.bat instead, or use the hosted address. Otherwise, open this page in a current version of Google Chrome or Microsoft Edge.</p>
+    </div>
+    <div id="app" class="min-h-dvh flex flex-col" hidden>
       <header class="app-header bg-base-100 border-b border-base-300" data-testid="app-header">
         <div class="wrap flex items-center gap-2 min-h-[3.5rem] py-2">
           <a href="#/new" class="flex items-center gap-2 shrink-0 min-h-11 rounded-lg" aria-label="Sukat3D, new quote" data-testid="app-logo">
