@@ -110,3 +110,14 @@ describe('registerServiceWorker (DEF-002, SEC-13)', () => {
     expect(n.entries[0]).toMatch(/^warn offline/);
   });
 });
+
+describe('registerServiceWorker: offline-ready log', () => {
+  it('logs "Ready to work offline" once even when the worker is seen twice', async () => {
+    const inst = new FakeWorker('installing');
+    const s = setup({ controller: false, installing: inst, active: null });
+    await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate: async () => false });
+    s.reg.emit('updatefound'); // same worker reported again
+    inst.set('activated');
+    expect(s.entries.filter((e) => e.includes('Ready to work offline'))).toHaveLength(1);
+  });
+});

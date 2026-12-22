@@ -63,11 +63,18 @@ export async function registerServiceWorker({
     }
   };
 
+  let readyLogged = false;
+  const logReady = () => {
+    if (!readyLogged) log.info('offline', 'Ready to work offline');
+    readyLogged = true;
+  };
+  const watched = new WeakSet();
   const watchInstalling = (worker) => {
-    if (!worker) return;
+    if (!worker || watched.has(worker)) return;
+    watched.add(worker);
     worker.addEventListener('statechange', () => {
       if (worker.state === 'installed' && sw.controller) offerUpdate(reg.waiting ?? worker);
-      if (worker.state === 'activated' && !hadController) log.info('offline', 'Ready to work offline');
+      if (worker.state === 'activated' && !hadController) logReady();
       if (worker.state === 'redundant' && !accepted) log.warn('offline', 'A new version could not be downloaded; will try again later');
     });
   };
@@ -75,7 +82,7 @@ export async function registerServiceWorker({
   reg.addEventListener('updatefound', () => watchInstalling(reg.installing));
   if (reg.installing) watchInstalling(reg.installing);
   if (reg.waiting && sw.controller) offerUpdate(reg.waiting);
-  if (reg.active && hadController) log.info('offline', 'Ready to work offline');
+  if (reg.active && hadController) logReady();
 
   // Look for a new version whenever the app comes back to the foreground.
   doc?.addEventListener?.('visibilitychange', async () => {

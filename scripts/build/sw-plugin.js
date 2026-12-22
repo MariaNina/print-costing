@@ -1,6 +1,6 @@
 // Vite plugin: after the build is written, list dist/, build the precache manifest and write
 // dist/sw.js from src/sw/sw.js (DEF-001). No Workbox: the worker is ~150 lines we own and test.
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { buildPrecacheManifest, renderServiceWorker } from './precache.js';
 
@@ -18,6 +18,8 @@ export function serviceWorkerPlugin({ swSource }) {
     apply: 'build',
     configResolved(config) { outDir = resolve(config.root, config.build.outDir); },
     closeBundle() {
+      // Builds that are not the app (e.g. the e2e OCR harness) have no index.html: no SW for them.
+      if (!existsSync(join(outDir, 'index.html'))) return;
       const files = listFiles(outDir).map((abs) => ({ path: relative(outDir, abs).split('\\').join('/'), content: readFileSync(abs) }));
       const manifest = buildPrecacheManifest(files);
       writeFileSync(join(outDir, 'sw.js'), renderServiceWorker(readFileSync(swSource, 'utf8'), manifest));
