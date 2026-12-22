@@ -4,11 +4,11 @@
 
 const peso = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** ₱1,234.50; '—' for null/blank/not a number. */
+/** ₱1,234.50, −₱36.71 (true minus, DEF-006); '—' for null/blank/not a number. */
 export function formatPeso(v) {
   if (v === null || v === undefined || v === '') return '—';
   const n = Number(v);
-  return Number.isFinite(n) ? peso.format(n) : '—';
+  return Number.isFinite(n) ? peso.format(n).replace(/^-/, '\u2212') : '—';
 }
 
 /** Number → input text: money keeps 2 dp ("13.00"), others as typed ("3.4"). */

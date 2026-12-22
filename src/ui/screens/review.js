@@ -41,7 +41,7 @@ function thumbnail(form, image) {
   const zoomBtn = h('button', {
     type: 'button', testid: 'btn-zoom', attrs: { 'aria-label': 'Zoom the screenshot' },
     class: `relative block w-full rounded-lg overflow-hidden border border-base-300 bg-[#2b2b2b] cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${cropped ? 'max-h-[200px]' : 'max-h-[220px] sm:max-h-[320px] lg:max-h-[560px]'}`,
-    on: { click: () => dialog.showModal() },
+    on: { click: () => { if (dialog.isConnected) dialog.showModal(); } },
   },
   h('img', { src: image.url, alt: `Slicer screenshot ${image.name}`, class: `w-full h-full object-contain object-top ${form.banner === 'failed' ? 'blur-[2px]' : ''}` }),
   h('span', 'absolute bottom-2 right-2 badge bg-base-100/90 border-base-300 gap-1 text-base-content', icon('zoom'),

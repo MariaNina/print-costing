@@ -1,6 +1,6 @@
 // "Copy prices" text (DESIGN_SPEC §11.5): plain, one line each. Hard cost is NOT included (the
 // text goes to customers).
-const pcs = (n) => `${n} pc${n === 1 ? '' : 's'}`;
+const pcs = (n) => `${Number(n).toLocaleString('en-US')} pc${n === 1 ? '' : 's'}`;
 
 /** @param {object} vm Result view model (see ./index.js). */
 export function copyText(vm) {

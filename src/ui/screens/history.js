@@ -7,6 +7,7 @@ import { storageReady } from '../../app/storage-ready.js';
 import { repriceDuplicate } from '../../app/reprice.js';
 import { toast } from '../components/toasts.js';
 import { h, icon, onLeave } from '../components/dom.js';
+import { headlineSize } from '../format.js';
 import {
   PAGE_SIZE, clampPage, countText, pageCount, pagerItems, quoteViewModel, rowValues, showingText,
 } from './history-model.js';
@@ -255,14 +256,14 @@ export function createQuoteView(id, { duplicate = false, getStorage = storageRea
     h1.classList.toggle('italic', vm.untitled);
     meta.textContent = vm.meta;
     const priceCard = (p) => h('div', {
-      class: `rounded-xl border p-4 min-w-0 ${p.highlight ? 'border-primary bg-[var(--brand-tint)]' : 'border-base-300 bg-base-100'}`,
+      class: `rounded-xl border p-4 min-w-0 [container-type:inline-size] ${p.highlight ? 'border-primary bg-[var(--brand-tint)]' : 'border-base-300 bg-base-100'}`,
       testid: `price-card-${p.key}`,
     },
     h('div', { class: 'text-xs font-medium uppercase tracking-wide text-base-content/70', text: p.label }),
-    h('div', { class: 'text-3xl font-semibold tabular-nums tracking-tight whitespace-nowrap', text: p.headline, testid: 'price-headline' }),
+    h('div', { class: `${headlineSize(p.headline, 'text-3xl')} font-semibold tabular-nums tracking-tight whitespace-nowrap`, text: p.headline, testid: 'price-headline' }),
     h('div', { class: 'text-sm text-base-content/70 tabular-nums', text: p.range }),
     h('div', { class: 'text-sm text-base-content/70', text: p.basis }),
-    p.profit ? h('div', { class: 'text-sm mt-1 tabular-nums', text: p.profit }) : null);
+    p.profit ? h('div', { class: `text-sm mt-1 tabular-nums ${p.loss ? 'text-error' : ''}`, text: p.loss ? `${p.profit} · Loss` : p.profit, testid: 'price-profit' }) : null);
     const tableRows = (rows, testid) => h('table', { class: 'table table-sm', testid }, h('tbody', {}, ...rows.map((r) => h('tr', { class: r.strong ? 'font-semibold' : '' },
       h('td', {}, r.label, r.note ? h('span', { class: 'font-normal text-base-content/70', text: ` ${r.note}` }) : null),
       h('td', { class: 'text-right tabular-nums whitespace-nowrap', text: r.value }))),

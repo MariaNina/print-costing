@@ -482,6 +482,8 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
   let sheet = null;
   function openSheet() {
     closeSheet();
+    // DEF-M003: a tap can land in the same tick as leaving Settings; a detached view can't show a modal.
+    if (!root.isConnected) return;
     const c = editorControls();
     const isNew = st.editing === 'new';
     const title = h('h2', { class: 'text-lg font-semibold mb-3', text: isNew ? 'Add filament' : `Edit ${matName(st.editing) ?? ''}`, attrs: { id: 'sheet-title' } });
