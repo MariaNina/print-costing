@@ -116,11 +116,15 @@ export function renderReview({ bar }) {
   const breakdown = h('div', 'md:col-span-8 xl:col-span-9 min-w-0',
     h('div', 'text-sm font-medium mb-1', 'Breakdown ', h('span', { class: 'font-normal text-base-content/70', text: '· shown only, not used in the price' })),
     h('dl', { class: 'grid grid-cols-2 sm:grid-cols-4 gap-2', testid: 'breakdown' },
-      ...bdLabels.map(([k, l]) => h('div', 'rounded-lg bg-base-200 px-3 py-2',
-        h('dt', { class: 'text-xs font-medium uppercase tracking-wide text-base-content/70', text: l }),
-        form.breakdown?.[k] != null
-          ? h('dd', { class: 'tabular-nums whitespace-nowrap', text: `${form.breakdown[k]} g` })
-          : h('dd', { class: 'text-base-content/70', text: '—' })))));
+      ...bdLabels.map(([k, l]) => {
+        const check = (form.breakdownCheck ?? []).includes(k);
+        return h('div', { class: `rounded-lg px-3 py-2 ${check ? 'bg-warning/15 border border-warning' : 'bg-base-200'}`, testid: `breakdown-${k}` },
+          h('dt', { class: 'text-xs font-medium uppercase tracking-wide text-base-content/70', text: l }),
+          form.breakdown?.[k] != null
+            ? h('dd', { class: 'tabular-nums whitespace-nowrap', text: `${form.breakdown[k]} g` })
+            : h('dd', { class: 'text-base-content/70', text: '—' }),
+          check ? h('dd', {}, h('span', { class: 'badge badge-warning badge-sm whitespace-nowrap', text: 'Check this value' })) : null);
+      })));
 
   // ---- Print time
   const plateCells = form.plates.map((p, i) => {

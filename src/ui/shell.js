@@ -26,8 +26,16 @@ export function renderStepBar(container, step) {
   const ul = el('ul', 'steps w-full py-2 text-sm hidden sm:grid');
   QUOTE_STEPS.forEach((s, i) => {
     const n = i + 1;
-    const li = el('li', `step${n <= step ? ' step-primary' : ''}${n === step ? ' font-semibold' : ''}`, s.label);
+    const li = el('li', `step${n <= step ? ' step-primary' : ''}${n === step ? ' font-semibold' : ''}`);
     li.dataset.content = n < step ? '✓' : String(n);
+    if (n < step) {
+      // DEF-005: completed steps are buttons (DESIGN_SPEC §11.1 "reachable steps are buttons data-go").
+      const b = el('button', 'link link-hover min-h-11 px-1', s.label);
+      b.type = 'button';
+      b.dataset.go = String(n);
+      b.addEventListener('click', () => { container.ownerDocument.defaultView.location.hash = `#/${s.path}`; });
+      li.append(b);
+    } else li.append(el('span', '', s.label));
     if (n === step) li.setAttribute('aria-current', 'step');
     ul.append(li);
   });
