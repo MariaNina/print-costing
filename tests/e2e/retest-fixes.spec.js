@@ -175,11 +175,16 @@ test.describe('DEF-L007 no growth over quote cycles', () => {
       await page.getByTestId('file-input').setInputFiles({ name: 'sample-01.png', mimeType: 'image/png', buffer: SAMPLE01 });
       await expect(page).toHaveURL(/#\/review$/, { timeout: 60_000 });
       await expect(page.getByTestId('slot-grams-0')).not.toHaveValue('');
+      const slots = await page.locator('[data-testid^="slot-grams-"]').count();
       await page.getByTestId('btn-next').click();
-      const rows = await page.locator('[data-testid^="material-select-"]').count();
-      for (let i = 0; i < rows; i++) await page.getByTestId(`material-select-${i}`).selectOption({ label: 'PLA Basic — ₱699/kg' });
+      // Details loads the materials from storage before it draws the selects ("Loading
+      // materials…"); counting them earlier finds 0 rows on a slow runner and picks nothing.
+      const selects = page.locator('[data-testid^="material-select-"]');
+      await expect(selects).toHaveCount(slots);
+      for (let i = 0; i < slots; i++) await page.getByTestId(`material-select-${i}`).selectOption({ label: 'PLA Basic — ₱699/kg' });
       await page.getByTestId('input-quantity').fill(String(c));
       await page.getByTestId('input-item-name').fill(`Cycle ${c} keychain`);
+      await expect(page.getByTestId('btn-next')).toBeEnabled();
       await page.getByTestId('btn-next').click();
       await expect(page.getByTestId('price-cards')).toBeVisible();
       await page.getByTestId('btn-save').click();

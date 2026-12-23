@@ -247,7 +247,7 @@ export function formatDateTime(ms) {
 
 /** "1 quote" / "2 quotes" with a thousands separator (DEF-104). */
 export function plural(n, one, many = `${one}s`) {
-  return `${Number(n).toLocaleString('en-PH')} ${n === 1 ? one : many}`;
+  return `${Number(n).toLocaleString('en-PH')} ${Number(n) === 1 ? one : many}`;
 }
 
 /**

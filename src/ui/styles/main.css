@@ -111,8 +111,9 @@ details[open] > summary .acc-chev svg { transform: rotate(180deg); }
    The card is an inline-size container; the font is the design size (--fit-cap) or, for a long
    amount, the size at which --fit-len characters fill the card's content box, whichever is
    smaller. 0.62 em per character covers bold tabular digits in Inter, Segoe UI and Roboto
-   (measured ≤ 0.58 em) with room to spare. --fit-len is set per headline from its text. */
+   (measured ≤ 0.58 em) with room to spare. --fit-len is set per headline from its text.
+   1.125rem is the floor so a price never shrinks below body-large text. */
 .price-fit {
-  font-size: min(var(--fit-cap, 2.25rem), calc(100cqi / (var(--fit-len, 10) * 0.62)));
+  font-size: max(1.125rem, min(var(--fit-cap, 2.25rem), calc(100cqi / (var(--fit-len, 10) * 0.62))));
   line-height: 1.15;
 }
