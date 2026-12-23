@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 /** Files in dist/ that are never precached. */
 const EXCLUDE = [
   /^sw\.js$/, // the service worker itself (the browser fetches it on its own)
+  /^sw-control\.json$/, // the kill switch: always read from the network (SEC-13 #4)
   /(^|\/)LICENSE[^/]*$/i, // licence texts: shipped, but not needed to run
   /\.map$/,
   /(^|\/)\.[^/]*$/, // dot files

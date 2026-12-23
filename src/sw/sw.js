@@ -9,6 +9,10 @@
 //   Anything else goes to the network untouched (never another origin, SEC-01).
 // - Update: a new worker waits until the page asks it to take over (user pressed Reload, SEC-13 #2).
 // - Activate: caches of older versions are deleted.
+// - Kill switch (SEC-13 #4, docs/sw-kill-switch.md): on activate and on every app navigation the
+//   worker reads sw-control.json from the network (no-store). If it says "disabled", the worker
+//   deletes this app's caches, unregisters itself and reloads the open pages once (from the network).
+// - Redirected responses are never cached and never served as they are (SEC-002).
 
 /** @type {{ version: string, entries: { url: string, revision: string }[], cores: Record<string, { url: string, revision: string }> }} */
 const MANIFEST = self.__PRECACHE_MANIFEST;
@@ -19,6 +23,7 @@ const INDEX_KEY = '__precache-index.json'; // { url: revision } of what this cac
 const SCOPE = new URL(self.registration.scope);
 const abs = (rel) => new URL(rel, SCOPE).href;
 const INDEX_URL = abs('index.html');
+const CONTROL_URL = abs('sw-control.json');
 
 // WASM feature tests: the same bytes wasm-feature-detect uses, in the same order tesseract.js
 // checks them (getCore.js), so the SW precaches exactly the core the OCR worker will load.
@@ -58,7 +63,7 @@ async function fromOldCaches(url, revision) {
 
 async function fetchForCache(url) {
   const res = await fetch(url, { cache: 'no-cache', credentials: 'same-origin' });
-  if (!res.ok || res.type !== 'basic') throw new Error(`precache: ${url} → ${res.status} ${res.type}`);
+  if (!res.ok || res.type !== 'basic' || res.redirected) throw new Error(`precache: ${url} → ${res.status} ${res.type}`);
   return res;
 }
 
@@ -77,6 +82,33 @@ async function precache() {
   await cache.put(abs(INDEX_KEY), new Response(JSON.stringify(index), { headers: { 'Content-Type': 'application/json' } }));
 }
 
+/** true only when sw-control.json, fetched from the network, says { "serviceWorker": "disabled" }. */
+async function killSwitchOn() {
+  try {
+    const res = await fetch(CONTROL_URL, { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(5000) });
+    if (!res.ok || res.type !== 'basic' || res.redirected) return false;
+    return (await res.json())?.serviceWorker === 'disabled';
+  } catch {
+    return false; // offline or a broken file: keep working
+  }
+}
+
+let killed = false;
+/** Kill switch: delete this app's caches, unregister, reload the open pages once. */
+async function selfDestruct() {
+  if (killed) return;
+  killed = true;
+  const names = await caches.keys();
+  await Promise.all(names.filter((n) => n.startsWith(PREFIX)).map((n) => caches.delete(n)));
+  await self.registration.unregister();
+  const pages = await self.clients.matchAll({ type: 'window' });
+  await Promise.all(pages.map((c) => c.navigate(c.url).catch(() => {})));
+}
+
+async function checkKillSwitch() {
+  if (!killed && (await killSwitchOn())) await selfDestruct();
+}
+
 self.addEventListener('install', (event) => {
   // No skipWaiting() here: an update waits for the user's "Reload" (DEF-002). The very first
   // install has no older worker, so it activates straight away anyway.
@@ -90,6 +122,7 @@ self.addEventListener('activate', (event) => {
     // First install only: take control of the open page so the OCR files it loads from now on are
     // served (and, for a core, cached) here. Same build as the page, so nothing changes under it.
     if (firstInstall) await self.clients.claim();
+    await checkKillSwitch();
   })());
 });
 
@@ -99,11 +132,21 @@ self.addEventListener('message', (event) => {
   else if (type === 'GET_VERSION') event.source?.postMessage({ type: 'VERSION', version: MANIFEST.version });
 });
 
+/**
+ * A redirected response may not answer a navigation (Chromium treats it as a network error), so
+ * a copy without the redirect flag is served. Such responses are never written to the cache.
+ */
+async function unredirect(res) {
+  if (!res.redirected) return res;
+  const body = await res.blob();
+  return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+}
+
 async function cacheFirst(url, request) {
   const cache = await caches.open(CACHE);
   const hit = await cache.match(url);
-  if (hit) return hit;
-  return fetch(request);
+  if (hit && !hit.redirected) return hit;
+  return unredirect(await fetch(request));
 }
 
 async function coreOnFirstUse(url, request) {
@@ -111,7 +154,7 @@ async function coreOnFirstUse(url, request) {
   const hit = await cache.match(url);
   if (hit) return hit;
   const res = await fetch(request);
-  if (res.ok && res.type === 'basic') {
+  if (res.ok && res.type === 'basic' && !res.redirected) {
     await cache.put(url, res.clone());
     const index = await readIndex(cache);
     index[url] = CORES.get(url);
@@ -126,9 +169,13 @@ self.addEventListener('fetch', (event) => {
   const u = new URL(request.url);
   if (u.origin !== SCOPE.origin || !u.pathname.startsWith(SCOPE.pathname)) return;
   const url = u.origin + u.pathname;
+  if (url === CONTROL_URL) return; // the kill switch always comes from the network
 
   if (request.mode === 'navigate') {
-    if (url === SCOPE.href || url === INDEX_URL) event.respondWith(cacheFirst(INDEX_URL, request));
+    if (url === SCOPE.href || url === INDEX_URL) {
+      event.respondWith(cacheFirst(INDEX_URL, request));
+      event.waitUntil(checkKillSwitch());
+    }
     return;
   }
   if (u.search) return; // precached files are requested without a query

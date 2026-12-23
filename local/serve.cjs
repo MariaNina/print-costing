@@ -23,20 +23,28 @@ const MIME = {
   '.woff2': 'font/woff2', '.md': 'text/plain; charset=utf-8',
 };
 
+/** Segments Windows would normalise away or into something else: only dots/spaces, or a trailing dot/space. */
+const BAD_SEGMENT = /^[. ]+$|[. ]$/;
+
 /**
  * Maps a request path to a file under root, or null. Decodes once, then refuses anything
- * that could leave the folder: `..` segments, backslashes, `:` (drive letters, NTFS streams),
- * NUL, and any resolved path outside root.
+ * that could leave the folder: `..` and other dot/space-only segments, segments ending in a dot
+ * or space, backslashes, `:` (drive letters, NTFS streams), NUL, and any path whose real
+ * location (symlinks resolved) is outside root.
  */
 function resolveFile(root, rawUrl) {
   let p;
   try { p = decodeURIComponent(new URL(rawUrl, 'http://localhost').pathname); } catch { return null; }
   if (!p.startsWith(BASE)) return null;
   let rel = p.slice(BASE.length);
-  if (/[\\:\0]/.test(rel) || rel.split('/').some((seg) => seg === '..')) return null;
+  if (/[\\:\0]/.test(rel) || rel.split('/').some((seg) => seg !== '' && BAD_SEGMENT.test(seg))) return null;
   if (rel === '' || rel.endsWith('/')) rel += 'index.html';
-  const file = path.resolve(root, rel);
-  if (!file.startsWith(root + path.sep)) return null;
+  let realRoot; let file;
+  try {
+    realRoot = fs.realpathSync(root);
+    file = fs.realpathSync(path.resolve(root, rel));
+  } catch { return null; }
+  if (!file.startsWith(realRoot + path.sep)) return null;
   try {
     if (!fs.statSync(file).isFile()) return null;
   } catch { return null; }
