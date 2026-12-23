@@ -1,6 +1,47 @@
 // Registers the service worker (production builds only, scoped to the base path) and runs the
 // update flow (ARCHITECTURE §9, SEC-13, DEF-002): a new version waits until the user accepts the
 // "A new version is ready" prompt; only then is it told to take over, and the page reloads once.
+// If another tab accepted an update, this tab is told so and reloads when the user is ready.
+//
+// Kill switch (SEC-13 #4, docs/sw-kill-switch.md): before registering, the page reads
+// sw-control.json from the network (no-store). If it says "disabled", no worker is registered, this
+// app's worker is unregistered, its caches are deleted and the page reloads once from the network.
+
+export const CACHE_PREFIX = 'print-costing-precache-';
+const RELOADED_KEY = 'pc-sw-killed-reload';
+
+/**
+ * true only when sw-control.json says { "serviceWorker": "disabled" }. Offline, missing or broken
+ * file → false, so a network problem never turns offline use off.
+ * @param {string} base @param {typeof fetch} fetchImpl
+ */
+export async function swDisabledByControl(base, fetchImpl) {
+  try {
+    const res = await fetchImpl(`${base}sw-control.json`, { cache: 'no-store', credentials: 'same-origin' });
+    if (!res.ok || res.redirected) return false;
+    return (await res.json())?.serviceWorker === 'disabled';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Unregisters this app's worker (only the one for our scope: the origin is shared with other
+ * Pages sites) and deletes this app's caches.
+ * @returns {Promise<number>} workers unregistered
+ */
+export async function removeServiceWorker({ sw, cacheStorage, scope }) {
+  let removed = 0;
+  for (const reg of (await sw.getRegistrations?.()) ?? []) {
+    if (reg.scope !== scope) continue;
+    if (await reg.unregister()) removed += 1;
+  }
+  if (cacheStorage) {
+    const names = await cacheStorage.keys();
+    await Promise.all(names.filter((n) => n.startsWith(CACHE_PREFIX)).map((n) => cacheStorage.delete(n)));
+  }
+  return removed;
+}
 
 /**
  * @param {{
@@ -8,6 +49,8 @@
  *   promptUpdate: () => Promise<boolean|null>,  // true = Reload, false = Later, null = closed otherwise
  *   nav?: Navigator, base?: string, enabled?: boolean,
  *   reload?: () => void, doc?: Document,
+ *   notifyUpdatedElsewhere?: () => Promise<boolean|null>|void, // another tab took the update
+ *   fetchImpl?: typeof fetch, cacheStorage?: CacheStorage, session?: Storage, origin?: string,
  * }} opts
  * @returns {Promise<ServiceWorkerRegistration|null>}
  */
@@ -19,6 +62,11 @@ export async function registerServiceWorker({
   enabled = import.meta.env.PROD,
   reload = () => globalThis.location.reload(),
   doc = globalThis.document,
+  notifyUpdatedElsewhere = null,
+  fetchImpl = globalThis.fetch?.bind(globalThis),
+  cacheStorage = globalThis.caches,
+  session = globalThis.sessionStorage,
+  origin = globalThis.location?.origin,
 }) {
   if (!enabled) return null;
   const sw = nav?.serviceWorker;
@@ -26,6 +74,23 @@ export async function registerServiceWorker({
     log.warn('offline', 'This browser cannot work offline (no service worker support)');
     return null;
   }
+
+  // Offline: the flag cannot be read anyway; skip the request (no console error, no delay).
+  if (fetchImpl && nav.onLine !== false && (await swDisabledByControl(base, fetchImpl))) {
+    const controlled = Boolean(sw.controller);
+    try {
+      await removeServiceWorker({ sw, cacheStorage, scope: new URL(base, origin).href });
+    } catch (e) {
+      log.warn('offline', 'Offline mode could not be removed', { error: String(e?.message ?? e) });
+    }
+    log.warn('offline', 'Offline mode is switched off for this site');
+    // Reload once so the page comes from the network, not from the old worker's cache.
+    let again = false;
+    try { again = session?.getItem(RELOADED_KEY) === '1'; session?.setItem(RELOADED_KEY, '1'); } catch { /* storage blocked */ }
+    if (controlled && !again) reload();
+    return null;
+  }
+  try { session?.removeItem(RELOADED_KEY); } catch { /* storage blocked */ }
 
   let reg;
   try {
@@ -39,10 +104,23 @@ export async function registerServiceWorker({
   let accepted = false;
   let prompted = null; // the waiting worker we already asked about
   let declined = false; // the user pressed "Later" in this page
+  let lastController = sw.controller;
+  let toldElsewhere = false;
 
-  sw.addEventListener('controllerchange', () => {
+  sw.addEventListener('controllerchange', async () => {
+    const previous = lastController;
+    lastController = sw.controller;
     // Only reload for a takeover the user asked for (never a surprise reload).
-    if (accepted) reload();
+    if (accepted) return reload();
+    // First install (clients.claim) is not an update; otherwise another tab accepted one. This page
+    // still runs the old build, so say so and let the user reload when ready.
+    if (!previous || toldElsewhere) return undefined;
+    toldElsewhere = true;
+    log.info('update', 'Sukat3D was updated in another tab');
+    let answer;
+    try { answer = await notifyUpdatedElsewhere?.(); } catch { answer = null; }
+    if (answer === true) reload();
+    return undefined;
   });
 
   const offerUpdate = async (worker) => {

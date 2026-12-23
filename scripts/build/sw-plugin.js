@@ -10,8 +10,20 @@ function listFiles(dir) {
     .map((d) => join(d.parentPath ?? d.path, d.name));
 }
 
-/** @param {{ swSource: string }} opts absolute path of the SW source */
-export function serviceWorkerPlugin({ swSource }) {
+/**
+ * Kill switch (SEC-13 #4, docs/sw-kill-switch.md), chosen at build time:
+ * - SW_CONTROL=disabled: dist/sw-control.json says "disabled" (the normal worker removes itself).
+ * - SW_KILL=1: also replaces dist/sw.js with the no-op kill worker (src/sw/sw-kill.js).
+ * @param {{ SW_KILL?: string, SW_CONTROL?: string }} env
+ */
+export function killSwitchMode(env) {
+  if (env.SW_KILL === '1') return 'kill';
+  if (env.SW_CONTROL === 'disabled') return 'disabled';
+  return 'enabled';
+}
+
+/** @param {{ swSource: string, killSource?: string, env?: Record<string, string|undefined> }} opts absolute paths of the SW sources */
+export function serviceWorkerPlugin({ swSource, killSource, env = process.env }) {
   let outDir = 'dist';
   return {
     name: 'print-costing-sw',
@@ -22,6 +34,15 @@ export function serviceWorkerPlugin({ swSource }) {
       if (!existsSync(join(outDir, 'index.html'))) return;
       const files = listFiles(outDir).map((abs) => ({ path: relative(outDir, abs).split('\\').join('/'), content: readFileSync(abs) }));
       const manifest = buildPrecacheManifest(files);
+      const mode = killSwitchMode(env);
+      if (mode !== 'enabled') writeFileSync(join(outDir, 'sw-control.json'), '{ "serviceWorker": "disabled" }\n');
+      if (mode === 'kill') {
+        if (!killSource) throw new Error('sw-plugin: SW_KILL=1 needs killSource');
+        writeFileSync(join(outDir, 'sw.js'), readFileSync(killSource, 'utf8'));
+        this.warn?.('SW_KILL=1: dist/sw.js is the kill-switch worker (clears caches and unregisters)');
+        return;
+      }
+      if (mode === 'disabled') this.warn?.('SW_CONTROL=disabled: dist/sw-control.json turns the service worker off');
       writeFileSync(join(outDir, 'sw.js'), renderServiceWorker(readFileSync(swSource, 'utf8'), manifest));
       const kb = (n) => `${Math.round(n / 1024)} kB`;
       const size = (rel) => files.find((f) => f.path === rel)?.content.length ?? 0;

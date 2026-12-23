@@ -23,7 +23,10 @@ export default defineConfig({
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },
   // The SW plugin runs last: it lists the finished dist/ and writes dist/sw.js (ARCHITECTURE §9).
-  plugins: [cspMeta(), serviceWorkerPlugin({ swSource: fileURLToPath(new URL('./src/sw/sw.js', import.meta.url)) })],
+  plugins: [cspMeta(), serviceWorkerPlugin({
+    swSource: fileURLToPath(new URL('./src/sw/sw.js', import.meta.url)),
+    killSource: fileURLToPath(new URL('./src/sw/sw-kill.js', import.meta.url)),
+  })],
   // jsPDF lazy-imports html2canvas, dompurify and canvg for doc.html()/SVG, which the app never
   // uses (SEC-001 SEC-06 #4): stub them so they are not shipped in dist/.
   resolve: {

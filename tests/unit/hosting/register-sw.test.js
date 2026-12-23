@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { registerServiceWorker } from '../../../src/sw/register-sw.js';
+import { registerServiceWorker, removeServiceWorker, swDisabledByControl } from '../../../src/sw/register-sw.js';
 
 class Emitter {
   constructor() { this.l = {}; }
@@ -119,5 +119,117 @@ describe('registerServiceWorker: offline-ready log', () => {
     s.reg.emit('updatefound'); // same worker reported again
     inst.set('activated');
     expect(s.entries.filter((e) => e.includes('Ready to work offline'))).toHaveLength(1);
+  });
+});
+
+const control = (body, { ok = true, redirected = false } = {}) => vi.fn(async () => ({ ok, redirected, json: async () => body }));
+function fakeCaches(names) {
+  const set = new Set(names);
+  return { set, keys: async () => [...set], delete: vi.fn(async (n) => set.delete(n)) };
+}
+
+describe('registerServiceWorker: kill switch (SEC-13 #4)', () => {
+  const withKill = (s, extra = {}) => {
+    const ours = { scope: 'https://x.test/p/', unregister: vi.fn(async () => true) };
+    const other = { scope: 'https://x.test/other-site/', unregister: vi.fn(async () => true) };
+    s.sw.getRegistrations = vi.fn(async () => [ours, other]);
+    const cacheStorage = fakeCaches(['print-costing-precache-abc', 'other-site-cache']);
+    const store = new Map();
+    const session = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+    return { ours, other, cacheStorage, session, store, opts: { ...s, base: '/p/', origin: 'https://x.test', enabled: true, promptUpdate: async () => false, cacheStorage, session, ...extra } };
+  };
+
+  it('"disabled": does not register, unregisters only our worker, deletes only our caches, reloads once', async () => {
+    const s = setup();
+    const k = withKill(s, { fetchImpl: control({ serviceWorker: 'disabled' }) });
+    expect(await registerServiceWorker(k.opts)).toBeNull();
+    expect(s.sw.register).not.toHaveBeenCalled();
+    expect(k.ours.unregister).toHaveBeenCalledTimes(1);
+    expect(k.other.unregister).not.toHaveBeenCalled();
+    expect([...k.cacheStorage.set]).toEqual(['other-site-cache']);
+    expect(s.reload).toHaveBeenCalledTimes(1);
+    expect(k.opts.fetchImpl).toHaveBeenCalledWith('/p/sw-control.json', expect.objectContaining({ cache: 'no-store' }));
+    expect(s.entries).toContain('warn offline Offline mode is switched off for this site');
+    // The reloaded page (still "disabled") does not reload again.
+    await registerServiceWorker(k.opts);
+    expect(s.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('"disabled" on a page that no worker controls: cleans up, no reload', async () => {
+    const s = setup({ controller: false });
+    const k = withKill(s, { fetchImpl: control({ serviceWorker: 'disabled' }) });
+    await registerServiceWorker(k.opts);
+    expect(s.reload).not.toHaveBeenCalled();
+    expect(k.ours.unregister).toHaveBeenCalled();
+  });
+
+  it('enabled, missing, redirected, broken or offline control file: registers as usual', async () => {
+    for (const fetchImpl of [
+      control({ serviceWorker: 'enabled' }),
+      control(null, { ok: false }),
+      control({ serviceWorker: 'disabled' }, { redirected: true }),
+      vi.fn(async () => ({ ok: true, json: async () => { throw new SyntaxError('bad'); } })),
+      vi.fn(async () => { throw new TypeError('Failed to fetch'); }),
+    ]) {
+      const s = setup();
+      const k = withKill(s, { fetchImpl });
+      k.store.set('pc-sw-killed-reload', '1');
+      expect(await registerServiceWorker(k.opts)).toBe(s.reg);
+      expect(k.ours.unregister).not.toHaveBeenCalled();
+      expect(k.cacheStorage.set.has('print-costing-precache-abc')).toBe(true);
+      expect(k.store.has('pc-sw-killed-reload')).toBe(false); // re-armed for a later kill
+    }
+  });
+
+  it('offline (navigator.onLine false): the flag is not requested', async () => {
+    const s = setup();
+    const k = withKill(s, { fetchImpl: control({ serviceWorker: 'disabled' }) });
+    expect(await registerServiceWorker({ ...k.opts, nav: { serviceWorker: s.sw, onLine: false } })).toBe(s.reg);
+    expect(k.opts.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('helpers: swDisabledByControl and removeServiceWorker', async () => {
+    expect(await swDisabledByControl('/p/', control({ serviceWorker: 'disabled' }))).toBe(true);
+    expect(await swDisabledByControl('/p/', control({ serviceWorker: 'off' }))).toBe(false);
+    const sw = { getRegistrations: async () => [{ scope: 'https://x.test/p/', unregister: async () => true }] };
+    expect(await removeServiceWorker({ sw, cacheStorage: fakeCaches([]), scope: 'https://x.test/p/' })).toBe(1);
+  });
+});
+
+describe('registerServiceWorker: update accepted in another tab (SEC-002)', () => {
+  it('shows "updated in another tab" once; Reload reloads, Later does not', async () => {
+    for (const [answer, reloads] of [[true, 1], [false, 0]]) {
+      const s = setup();
+      const notifyUpdatedElsewhere = vi.fn(async () => answer);
+      await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate: async () => false, notifyUpdatedElsewhere });
+      s.sw.controller = { next: true };
+      s.sw.emit('controllerchange');
+      await flush();
+      s.sw.emit('controllerchange');
+      await flush();
+      expect(notifyUpdatedElsewhere).toHaveBeenCalledTimes(1);
+      expect(s.reload).toHaveBeenCalledTimes(reloads);
+      expect(s.entries).toContain('info update Sukat3D was updated in another tab');
+    }
+  });
+
+  it('not on the first install (clients.claim) and not after this tab pressed Reload', async () => {
+    const first = setup({ controller: false, installing: new FakeWorker('installing'), active: null });
+    const n1 = vi.fn();
+    await registerServiceWorker({ ...first, base: '/p/', enabled: true, promptUpdate: async () => false, notifyUpdatedElsewhere: n1 });
+    first.sw.controller = {};
+    first.sw.emit('controllerchange');
+    await flush();
+    expect(n1).not.toHaveBeenCalled();
+    expect(first.reload).not.toHaveBeenCalled();
+
+    const waiting = new FakeWorker('installed');
+    const mine = setup({ waiting });
+    const n2 = vi.fn();
+    await registerServiceWorker({ ...mine, base: '/p/', enabled: true, promptUpdate: async () => true, notifyUpdatedElsewhere: n2 });
+    await flush();
+    mine.sw.emit('controllerchange');
+    expect(n2).not.toHaveBeenCalled();
+    expect(mine.reload).toHaveBeenCalledTimes(1);
   });
 });
