@@ -30,3 +30,35 @@ export async function promptUpdate() {
   if (r?.dismiss === 'cancel') return false;
   return null;
 }
+
+export const UPDATED_ELSEWHERE_TEXT = Object.freeze({
+  title: 'Sukat3D was updated in another tab — reload when ready',
+  text: 'Finish or save what you are doing here first. Your saved quotes and settings are kept.',
+  reload: 'Reload',
+  later: 'Later',
+});
+
+/**
+ * Another tab accepted an update, so this tab now runs an older build under the new worker.
+ * Stays until answered, like the update prompt (no surprise reload).
+ * @returns {Promise<boolean|null>} true = Reload now
+ */
+export async function notifyUpdatedElsewhere() {
+  const phone = window.matchMedia('(max-width: 767px)').matches;
+  const r = await Popup.fire({
+    toast: true,
+    position: phone ? 'top' : 'top-end',
+    icon: 'info',
+    titleText: UPDATED_ELSEWHERE_TEXT.title,
+    text: UPDATED_ELSEWHERE_TEXT.text,
+    showConfirmButton: true,
+    confirmButtonText: UPDATED_ELSEWHERE_TEXT.reload,
+    showCancelButton: true,
+    cancelButtonText: UPDATED_ELSEWHERE_TEXT.later,
+    customClass: { popup: 'rounded-xl bg-base-100 text-base-content', confirmButton: 'btn btn-primary btn-sm', cancelButton: 'btn btn-ghost btn-sm', actions: 'gap-2' },
+    didOpen: (el) => el.setAttribute('data-testid', 'updated-elsewhere-toast'),
+  });
+  if (r?.isConfirmed) return true;
+  if (r?.dismiss === 'cancel') return false;
+  return null;
+}

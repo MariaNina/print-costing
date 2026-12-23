@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import http from 'node:http';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -33,6 +33,11 @@ beforeAll(async () => {
   writeFileSync(join(root, 'assets', 'a.js'), 'export {}');
   writeFileSync(join(root, 'ocr', 'lang', 'eng.traineddata.gz'), 'gz');
   writeFileSync(join(dir, 'secret.txt'), 'SECRET');
+  mkdirSync(join(dir, 'outside'));
+  writeFileSync(join(dir, 'outside', 'x.txt'), 'SECRET');
+  symlinkSync(join(dir, 'secret.txt'), join(root, 'link.txt'));
+  symlinkSync(join(dir, 'outside'), join(root, 'linkdir'));
+  symlinkSync(join(root, 'index.html'), join(root, 'inside-link.html'));
   server = http.createServer(createHandler(root, { logLine: () => {} }));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   port = server.address().port;
@@ -86,10 +91,26 @@ describe('local/serve.cjs (DEF-004, SEC-14)', () => {
     '/print-costing//etc/passwd',
     '/print-costing/%',
     '/secret.txt',
+    // symlinks that point outside the folder (realpath before the root check)
+    '/print-costing/link.txt',
+    '/print-costing/linkdir/x.txt',
+    // segments Windows would normalise: dots/spaces only, or a trailing dot or space
+    '/print-costing/.../secret.txt',
+    '/print-costing/%20/index.html',
+    '/print-costing/.%20/index.html',
+    '/print-costing/index.html.',
+    '/print-costing/index.html%20',
+    '/print-costing/assets./a.js',
   ])('refuses %s with 404', async (p) => {
     const r = await request('GET', p);
     expect(r.status).toBe(404);
     expect(r.body).not.toContain('SECRET');
+  });
+
+  it('still serves a symlink that stays inside the folder', async () => {
+    const r = await request('GET', '/print-costing/inside-link.html');
+    expect(r.status).toBe(200);
+    expect(r.body).toContain('<title>app</title>');
   });
 
   it('lists no directories and redirects / to the base path', async () => {

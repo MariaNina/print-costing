@@ -5,7 +5,7 @@ import { registerServiceWorker } from './sw/register-sw.js';
 import { checkBrowser } from './app/browser-support.js';
 import { log } from './log/index.js';
 import { startRouter } from './app/index.js';
-import { renderRoute, mountLogPanel, toast, throttleToast, theme, promptUpdate } from './ui/index.js';
+import { renderRoute, mountLogPanel, toast, throttleToast, theme, promptUpdate, notifyUpdatedElsewhere } from './ui/index.js';
 import { quoteViews, installQuoteHandlers } from './ui/screens/quote-flow.js';
 
 const doc = document;
@@ -79,5 +79,5 @@ function boot() {
     log.debug('nav', `Opened ${title}`);
   });
 
-  registerServiceWorker({ log, promptUpdate });
+  registerServiceWorker({ log, promptUpdate, notifyUpdatedElsewhere });
 }
