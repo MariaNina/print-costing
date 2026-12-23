@@ -6,8 +6,10 @@ they accept an update. This runbook removes a cached build from every device **w
 anything**: the next time they open the app online, the worker and its caches are removed and
 the page reloads once from the network.
 
-The service worker and the page each check the switch, so it still works when one of them is the
-broken part.
+The service worker and the page each check the switch. The page's own fetch of the flag still goes
+through the active worker, so if the worker itself is broken it may never see the flag. In that case
+use `kill` mode: the browser fetches `sw.js` directly, outside the worker, so the no-op kill worker
+always replaces a broken one.
 
 | Layer | Where | What it does |
 |---|---|---|

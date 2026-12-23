@@ -30,14 +30,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Check the tag name
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$TAG' is not a release tag (vX.Y.Z)"; exit 1; }
       - uses: actions/checkout@v6
         with:
           ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+      - name: Check the tag is on main (same gate as release.yml)
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::the tag is not on main"; exit 1; }
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
+      - run: npm run lint
+      - run: npm test
       - name: Build with the service worker switched off
         env:
           SW_CONTROL: disabled
