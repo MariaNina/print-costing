@@ -185,7 +185,12 @@ test.describe('activity log and toasts', () => {
     await expect(panel).toHaveAttribute('open', '');
     await expect(page.getByTestId('log-list').locator('li').last()).toContainText('started');
     await page.getByTestId('top-nav').getByRole('link', { name: 'History' }).click();
-    await expect(page.getByTestId('log-list').locator('li').first()).toContainText('Opened History');
+    // Newest first. Background entries (OCR engine ready, offline ready) may land at any moment,
+    // so check the order of the two entries this test causes, not the very first row.
+    const rows = page.getByTestId('log-list').locator('li');
+    await expect(rows.filter({ hasText: 'Opened History' })).toHaveCount(1);
+    const texts = await rows.allTextContents();
+    expect(texts.findIndex((t) => t.includes('Opened History'))).toBeLessThan(texts.findIndex((t) => t.includes('started')));
     await expect(page.getByTestId('log-empty')).toBeHidden();
     await panel.locator('summary').click();
     await expect(page.getByTestId('log-list')).toBeHidden();

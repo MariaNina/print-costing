@@ -1,35 +1,18 @@
 import { defineConfig } from 'vite';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { injectCspMeta } from './scripts/build/csp.js';
+import { serviceWorkerPlugin } from './scripts/build/sw-plugin.js';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
-// ARCHITECTURE §8: CSP as a <meta> tag, added only to the production build
-// (the dev server needs inline scripts and a websocket).
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "worker-src 'self'",
-  "connect-src 'self'",
-  "img-src 'self' blob: data:",
-  "style-src 'self'",
-  "font-src 'self'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'none'",
-  "manifest-src 'self'",
-].join('; ');
-
+// ARCHITECTURE §8: CSP as a <meta> tag, first element of <head> (DEF-008), added only to the
+// production build (the dev server needs inline scripts and a websocket).
 function cspMeta() {
   return {
     name: 'print-costing-csp',
     apply: 'build',
-    transformIndexHtml(html) {
-      return html.replace(
-        '<meta charset="UTF-8" />',
-        `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`,
-      );
-    },
+    transformIndexHtml: (html) => injectCspMeta(html),
   };
 }
 
@@ -39,7 +22,8 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(pkg.version),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },
-  plugins: [cspMeta()],
+  // The SW plugin runs last: it lists the finished dist/ and writes dist/sw.js (ARCHITECTURE §9).
+  plugins: [cspMeta(), serviceWorkerPlugin({ swSource: fileURLToPath(new URL('./src/sw/sw.js', import.meta.url)) })],
   // jsPDF lazy-imports html2canvas, dompurify and canvg for doc.html()/SVG, which the app never
   // uses (SEC-001 SEC-06 #4): stub them so they are not shipped in dist/.
   resolve: {

@@ -13,6 +13,21 @@
 html { scroll-padding-bottom: 9rem; scroll-padding-top: 1rem; }
 body { -webkit-tap-highlight-color: transparent; }
 
+/* Start-up message (index.html #boot-msg, DEF-003). Without CSS (file://) it is plain text and #app
+   stays hidden. With CSS the shell shows at once; the message only appears if the app has not
+   started after 6 s (a browser that cannot run module scripts), or when main.js says so. */
+#app[hidden] { display: flex; }
+html[data-unsupported] #app { display: none; }
+.boot-msg {
+  position: fixed; inset: 0; z-index: 100; overflow: auto;
+  padding: 2rem 1.5rem; background: #f8fafc; color: #0f172a; font-size: 1.125rem; line-height: 1.6;
+  visibility: hidden; animation: boot-msg-show 0s linear 6s forwards;
+}
+.boot-msg h1 { font-size: 1.5rem; font-weight: 700; margin-bottom: .75rem; color: #0f766e; }
+.boot-msg p { max-width: 40rem; }
+html[data-unsupported] .boot-msg { visibility: visible; animation: none; }
+@keyframes boot-msg-show { to { visibility: visible; } }
+
 @layer components {
   .wrap {
     --px: 1rem;
