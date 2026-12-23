@@ -91,6 +91,11 @@ export function formFromExtraction(ex) {
     slots,
     total: { v: gramsText(ex?.totalGrams), c: confidenceOf(ex?.totalGrams) ?? (failed ? 'low' : null) },
     breakdown: breakdown && Object.values(breakdown).some((v) => v !== null) ? breakdown : null,
+    // DEF-010 (OCR_SPEC §9, TC-060): breakdown tiles read with medium/low confidence are flagged
+    // amber "Check this value" (display only, so never red). Columns the slicer did not show are not.
+    breakdownCheck: bd && !failed
+      ? ['model', 'support', 'purged', 'tower'].filter((k) => bd[k] && !bd[k].absent && (bd[k].confidence === 'medium' || bd[k].confidence === 'low'))
+      : [],
     plates: (ex?.plates?.length ? ex.plates : [{ time: null }]).map((p) => ({
       v: timeText(p.time), c: confidenceOf(p.time) ?? (failed ? 'low' : null),
     })),

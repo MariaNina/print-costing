@@ -5,7 +5,7 @@ const fire = vi.fn((opts) => opts);
 vi.mock('sweetalert2/dist/sweetalert2.esm.js', () => ({ default: { mixin: () => ({ fire }) } }));
 vi.mock('sweetalert2/dist/sweetalert2.css', () => ({}));
 
-const { toast, throttleToast } = await import('../../src/ui/components/toasts.js');
+const { toast, throttleToast, shareColorSchemeQuery } = await import('../../src/ui/components/toasts.js');
 
 describe('toast() (review #4, item 3 / SEC-001)', () => {
   beforeEach(() => {
@@ -58,5 +58,20 @@ describe('throttleToast (review #4, item 5)', () => {
     t = 4000;
     throttled();
     expect(fn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('shareColorSchemeQuery (DEF-L007)', () => {
+  it('returns one shared list for the colour-scheme query, so repeated icons add one listener', () => {
+    let made = 0;
+    const win = { matchMedia: (q) => { made += 1; const fns = new Set(); return { media: q, fns, addEventListener: (_t, fn) => fns.add(fn) }; } };
+    shareColorSchemeQuery(win);
+    const handler = () => {};
+    for (let i = 0; i < 5; i++) win.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', handler);
+    expect(made).toBe(1);
+    expect(win.matchMedia('(prefers-color-scheme: dark)').fns.size).toBe(1);
+    expect(win.matchMedia('(max-width: 767px)')).not.toBe(win.matchMedia('(max-width: 767px)'));
+    shareColorSchemeQuery(win); // idempotent
+    expect(win.matchMedia.sharedScheme).toBe(true);
   });
 });

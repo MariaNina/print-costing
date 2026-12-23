@@ -64,6 +64,22 @@ html[data-unsupported] .boot-msg { visibility: visible; animation: none; }
   .input-sm, .select-sm { min-height: 2.75rem; height: 2.75rem; }
 }
 
+/* DEF-007 (DESIGN_SPEC §12.1): below 1024 px and on any coarse pointer, Settings, History and the
+   saved-quote view use 44 px controls for mouse users too (the quote flow may stay compact on
+   ≥768 px with a mouse, §11.1). Group headers and labelled toggles get a 44 px row. */
+@media (max-width: 1023.98px), (pointer: coarse) {
+  :is([data-testid='view-settings'], [data-testid='view-history'], [data-testid='quote-view'], [data-testid='view-duplicate'])
+    :is(.btn-sm, .btn-xs, .input-sm, .select-sm) { min-height: 2.75rem; height: 2.75rem; }
+  :is([data-testid='view-settings'], [data-testid='view-history'], [data-testid='quote-view'], [data-testid='view-duplicate'])
+    :is(.btn-square.btn-sm, .btn-square.btn-xs) { width: 2.75rem; }
+  :is([data-testid='view-settings'], [data-testid='view-history'], [data-testid='quote-view'], [data-testid='view-duplicate'])
+    .join-item.btn-sm { min-width: 2.75rem; }
+  [data-testid='view-settings'] summary { min-height: 2.75rem; }
+  [data-testid='view-settings'] label:has(> .toggle) { min-height: 2.75rem; }
+  .app-header :is([data-testid='theme-toggle'], .hdr-nav .btn-sm) { min-height: 2.75rem; height: 2.75rem; }
+  .app-header [data-testid='theme-toggle'] { width: 2.75rem; }
+}
+
 /* Short landscape phones: nav back in the header, tab bar hidden, compact step bar */
 @media (max-width: 767px) and (max-height: 500px) {
   .hdr-nav { display: flex !important; }

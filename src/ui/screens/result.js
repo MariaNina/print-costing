@@ -12,7 +12,7 @@ import { h, icon, heading } from '../dom.js';
 import { setActionBar, button } from '../components/action-bar.js';
 import { toast, Popup } from '../components/toasts.js';
 import { downloadBlob, copyToClipboard } from '../download.js';
-import { peso, pesoRange, pesoRate, grams as fmtGrams, markup, pct1, isLoss } from '../format.js';
+import { peso, pesoRange, pesoRate, grams as fmtGrams, markup, pct1, isLoss, count, marginPct, headlineSize } from '../format.js';
 import { noQuoteView } from './review.js';
 import { reviewBlockedView } from './details.js';
 
@@ -53,19 +53,20 @@ export function resultViewModel(result, settings, { form, details, materials }) 
     profitLabel: key === 'direct' || key === 'ecommerce' ? 'Net profit \u00b7 order' : 'Profit \u00b7 piece',
     marginValue: x.marginPct ? x.marginPct.display : null,
     profit: key === 'direct' || key === 'ecommerce' ? x.profit.perOrder.display : x.profit.perPiece.display,
-    margin: x.marginPct ? `${x.marginPct.display}%` : '—',
+    margin: x.marginPct ? marginPct(x.marginPct.display) : '—',
+    marginLoss: x.marginPct ? Number(x.marginPct.display) < 0 : false,
     profitBasis: key === 'direct'
-      ? `After ${peso(pk.direct.default)} packaging and ${peso(hardOrder)} hard cost${os > 1 ? ` (${os} pcs)` : ''}.`
+      ? `After ${peso(pk.direct.default)} packaging and ${peso(hardOrder)} hard cost${os > 1 ? ` (${count(os)} pcs)` : ''}.`
       : key === 'ecommerce'
-        ? `After ${peso(x.platformFees.display)} platform fees, ${peso(pk.courier.default)} packaging and ${peso(hardOrder)} hard cost${os > 1 ? ` (${os} pcs)` : ''}.`
+        ? `After ${peso(x.platformFees.display)} platform fees, ${peso(pk.courier.default)} packaging and ${peso(hardOrder)} hard cost${os > 1 ? ` (${count(os)} pcs)` : ''}.`
         : null,
   });
   const cards = [
     tierCard('wholesale', 'Wholesale', 'per piece', `${markup(mk.wholesale.default)} markup (${markup(mk.wholesale.min)} \u2013 ${markup(mk.wholesale.max)})`, t.wholesale),
     tierCard('retail', 'Retail', 'per piece', `${markup(mk.retail.default)} markup (${markup(mk.retail.min)} \u2013 ${markup(mk.retail.max)})`, t.retail),
-    tierCard('direct', 'Direct order', `order of ${os}`, `Retail \u00d7 ${os} + ${peso(pk.direct.default)} packaging`, t.direct),
-    tierCard('ecommerce', 'E-commerce', `order of ${os}`,
-      `Retail \u00d7 ${os} + ${peso(pk.courier.default)} packaging, ${settings.feeMethod === 'grossUp' ? 'grossed up for' : '+'} ${pct1(fees.commissionPct.default)} commission + ${pct1(fees.taxBufferPct.default)} tax buffer`, t.ecommerce),
+    tierCard('direct', 'Direct order', `order of ${count(os)}`, `Retail \u00d7 ${count(os)} + ${peso(pk.direct.default)} packaging`, t.direct),
+    tierCard('ecommerce', 'E-commerce', `order of ${count(os)}`,
+      `Retail \u00d7 ${count(os)} + ${peso(pk.courier.default)} packaging, ${settings.feeMethod === 'grossUp' ? 'grossed up for' : '+'} ${pct1(fees.commissionPct.default)} commission + ${pct1(fees.taxBufferPct.default)} tax buffer`, t.ecommerce),
   ];
 
   const used = result.inputsUsed;
@@ -82,7 +83,7 @@ export function resultViewModel(result, settings, { form, details, materials }) 
   const matNames = [...new Set(form.slots.map((s) => materials.find((m) => m.id === s.materialId)?.name).filter(Boolean))];
   const prepMin = Math.round(Number(details.prep || 0) * form.plates.length * 100) / 100;
   const meta = [plural(form.slots.length, 'slot'), matNames.join(', '), plural(form.plates.length, 'plate'),
-    `Quantity ${Number(details.qty)} per print`, `Order of ${os}`].filter(Boolean).join(' \u00b7 ');
+    `Quantity ${count(details.qty)} per print`, `Order of ${count(os)}`].filter(Boolean).join(' \u00b7 ');
   return {
     title: details.name.trim() || 'Untitled quote',
     untitled: !details.name.trim(),
@@ -111,14 +112,14 @@ export function resultViewModel(result, settings, { form, details, materials }) 
 
 function priceCard(c) {
   return h('article', {
-    class: `rounded-2xl border p-4 sm:p-5 flex flex-col gap-1 min-w-0 ${c.highlighted ? 'border-primary border-2 bg-[var(--brand-tint)] shadow-md order-first sm:order-none' : 'border-base-300 bg-base-100'}`,
+    class: `rounded-2xl border p-4 sm:p-5 flex flex-col gap-1 min-w-0 [container-type:inline-size] ${c.highlighted ? 'border-primary border-2 bg-[var(--brand-tint)] shadow-md order-first sm:order-none' : 'border-base-300 bg-base-100'}`,
     testid: `price-card-${c.key}`, attrs: { 'aria-label': `${c.title}, ${c.unit}` },
   },
   h('div', 'flex items-center justify-between gap-2 min-h-[1.5rem]',
     h('span', { class: 'text-xs font-semibold uppercase tracking-wide text-base-content/70', text: `${c.title} \u00b7 ${c.unit}` }),
     c.badge ? h('span', { class: 'badge badge-primary badge-sm whitespace-nowrap', text: c.badge, testid: 'price-badge' }) : null),
   h('div', {
-    class: `${c.headline.length > 10 ? 'text-3xl' : 'text-4xl'} ${c.highlighted ? `${c.headline.length > 10 ? 'lg:text-4xl' : 'lg:text-5xl'} text-primary` : ''} font-bold tabular-nums tracking-tight whitespace-nowrap`,
+    class: `${c.headline.length > 10 ? headlineSize(c.headline, '', c.highlighted ? '2.25rem' : '1.875rem') : `text-4xl ${c.highlighted ? 'lg:text-5xl' : ''}`} ${c.highlighted ? 'text-primary' : ''} font-bold tabular-nums tracking-tight whitespace-nowrap`,
     testid: 'price-headline', text: c.headline,
   }),
   h('div', { class: 'text-sm text-base-content/70 tabular-nums', testid: 'price-range', text: c.range }),
@@ -127,7 +128,7 @@ function priceCard(c) {
     h('div', 'border-t border-base-300 pt-3 grid grid-cols-2 gap-2 text-sm',
       h('div', '', h('div', { class: 'text-base-content/70', text: c.profitLabel }), money(c.profit, 'price-profit')),
       h('div', '', h('div', { class: 'text-base-content/70', text: 'Margin' }),
-        h('div', { class: 'text-base font-semibold tabular-nums whitespace-nowrap', testid: 'price-margin', text: c.margin }))),
+        h('div', { class: `text-base font-semibold tabular-nums whitespace-nowrap ${c.marginLoss ? 'text-error' : ''}`, testid: 'price-margin', text: c.margin }))),
     c.profitBasis ? h('div', { class: 'text-xs text-base-content/70 mt-1', testid: 'price-profit-basis', text: c.profitBasis }) : null));
 }
 

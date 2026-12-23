@@ -41,6 +41,20 @@ describe('formFromExtraction', () => {
     expect(f.notes).toHaveLength(1);
   });
 
+  it('DEF-010: uncertain breakdown tiles are flagged "check" (medium or not read); absent columns are not', () => {
+    const f = formFromExtraction({
+      status: 'partial',
+      slots: [{ slot: 1, grams: field(200.04) }],
+      totalGrams: field(null, 'low'),
+      breakdown: { model: field(187.37, 'medium'), support: field(null, 'low'), purged: field(0.84), tower: { ...field(null, 'high'), absent: true } },
+      plates: [{ plate: 1, time: { ...field('8h25m'), seconds: 30300 } }],
+      totalTime: { ...field('8h25m'), seconds: 30300 },
+    });
+    expect(f.breakdownCheck).toEqual(['model', 'support']);
+    expect(f.breakdown).toEqual({ model: '187.37', support: null, purged: '0.84', tower: null });
+    expect(formFromExtraction(blankExtraction('error', 'x')).breakdownCheck).toEqual([]);
+  });
+
   it('a failed read opens a blank, all-red form with the failed banner (REQ-010)', () => {
     for (const status of ['unreadable', 'timeout', 'error']) {
       const f = formFromExtraction(blankExtraction(status, 'x'));

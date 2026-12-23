@@ -72,6 +72,8 @@ const num = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 const fmtNum = (v, dp = 2) => (num(v) === null ? '—' : num(v).toLocaleString('en-PH', { minimumFractionDigits: 0, maximumFractionDigits: dp }));
+/** Whole count with a thousands separator: 100000 → "100,000" (DEF-M004). */
+const fmtCount = (v) => (num(v) === null ? '—' : Math.trunc(num(v)).toLocaleString('en-PH'));
 const range = (r, unit = '') => (r ? `${fmtNum(r.def)}${unit} (${fmtNum(r.min)}${unit} – ${fmtNum(r.max)}${unit})` : '—');
 const pesoRange = (r) => (r ? `${peso(r.def)} (${peso(r.min)} – ${peso(r.max)})` : '—');
 
@@ -100,7 +102,9 @@ export function quoteViewModel(q) {
   const tier = (t) => get(r, `tiers.${t}`) ?? {};
   const margin = (t) => {
     const m = tier(t).marginPct;
-    return m == null ? null : `${fmtNum(m.display ?? m.exact ?? m, 1)}%`;
+    if (m == null) return null;
+    const v = fmtNum(m.display ?? m.exact ?? m, 1);
+    return `${v.replace(/^-/, '\u2212')}%`; // true minus for a loss (DEF-006)
   };
   const profit = (t, key = 'perPiece') => {
     const p = tier(t).profit;
@@ -128,16 +132,16 @@ export function quoteViewModel(q) {
     {
       key: 'direct', label: 'Direct order', headline: rounded(tier('direct').headline),
       range: `Range ${rounded(tier('direct').min)} – ${rounded(tier('direct').max)}`,
-      basis: `Order of ${orderSize} · incl. ${peso(ps.packagingDirect?.def)} packaging`,
+      basis: `Order of ${fmtCount(orderSize)} · incl. ${peso(ps.packagingDirect?.def)} packaging`,
       profit: profit('direct', 'perOrder') ? `Profit ${profit('direct', 'perOrder')}${margin('direct') ? ` · margin ${margin('direct')}` : ''}` : null,
     },
     {
       key: 'ecommerce', label: 'E-commerce listing', headline: rounded(tier('ecommerce').headline),
       range: `Range ${rounded(tier('ecommerce').min)} – ${rounded(tier('ecommerce').max)}`,
-      basis: `Order of ${orderSize} · incl. ${peso(ps.packagingCourier?.def)} packaging + ${fmtNum(feePct, 2)}% fees, ${fees}`,
+      basis: `Order of ${fmtCount(orderSize)} · incl. ${peso(ps.packagingCourier?.def)} packaging + ${fmtNum(feePct, 2)}% fees, ${fees}`,
       profit: profit('ecommerce', 'perOrder') ? `Profit ${profit('ecommerce', 'perOrder')}${margin('ecommerce') ? ` · margin ${margin('ecommerce')}` : ''}` : null,
     },
-  ].map((p) => ({ ...p, highlight: p.key === hl }));
+  ].map((p) => ({ ...p, highlight: p.key === hl, loss: (p.profit ?? '').includes('\u2212') }));
 
   const b = get(r, 'cost.batch') ?? {};
   const pc = get(r, 'cost.perPiece') ?? {};
@@ -156,7 +160,7 @@ export function quoteViewModel(q) {
     { label: 'Machine', note: `(${peso(dep)}/h × ${fmtNum(hours)} h)`, value: money2(b.machine) },
     { label: 'Failed-print allowance', note: `(${fmtNum(allowance)}%)`, value: money2(b.allowance) },
     { label: 'Batch hard cost', value: money2(b.hardCost), strong: true },
-    { label: 'Hard cost per piece', note: `(÷ ${qty ?? '—'})`, value: money2(pc.hardCost ?? get(r, 'hardCostPerPiece')), strong: true },
+    { label: 'Hard cost per piece', note: `(÷ ${fmtCount(qty)})`, value: money2(pc.hardCost ?? get(r, 'hardCostPerPiece')), strong: true },
   ];
 
   const names = new Map((inputs.slotMaterials ?? []).map((s) => [s.slot, s.materialName]));
@@ -164,7 +168,7 @@ export function quoteViewModel(q) {
     ...(job.slots ?? []).map((s) => ({ label: `Slot ${s.slot} · ${names.get(s.slot) ?? '—'}`, value: `${fmtNum(s.grams)} g` })),
     { label: 'Total filament', value: `${fmtNum(totalGrams)} g` },
     { label: 'Print time', note: `(${(job.plates ?? []).length || 1} ${((job.plates ?? []).length || 1) === 1 ? 'plate' : 'plates'}, ${fmtNum(inputs.extraPrepMinPerPlate ?? 0)} min prep)`, value: hoursText(job.totalHours) },
-    { label: 'Quantity · order size', value: `${qty ?? '—'} · ${orderSize}` },
+    { label: 'Quantity · order size', value: `${fmtCount(qty)} · ${fmtCount(orderSize)}` },
   ];
 
   const usedMaterials = [...new Set((inputs.slotMaterials ?? []).map((s) => s.materialId))]
@@ -212,7 +216,7 @@ export function quoteViewModel(q) {
   return {
     title: quoteTitle(q),
     untitled: !q?.itemName,
-    meta: `Saved ${q?.createdAt ? formatDateTime(q.createdAt) : '—'} · Quantity ${qty ?? '—'} · Order size ${orderSize} · ${source}`,
+    meta: `Saved ${q?.createdAt ? formatDateTime(q.createdAt) : '—'} · Quantity ${fmtCount(qty)} · Order size ${fmtCount(orderSize)} · ${source}`,
     notes: q?.notes ?? '',
     prices,
     cost,

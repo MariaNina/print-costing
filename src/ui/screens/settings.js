@@ -482,6 +482,8 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
   let sheet = null;
   function openSheet() {
     closeSheet();
+    // DEF-M003: a tap can land in the same tick as leaving Settings; a detached view can't show a modal.
+    if (!root.isConnected) return;
     const c = editorControls();
     const isNew = st.editing === 'new';
     const title = h('h2', { class: 'text-lg font-semibold mb-3', text: isNew ? 'Add filament' : `Edit ${matName(st.editing) ?? ''}`, attrs: { id: 'sheet-title' } });
@@ -842,7 +844,7 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
     const raw = await readBackupText(file);
     const list = raw.ok && Array.isArray(raw.data?.data?.materials) ? raw.data.data.materials : [];
     const names = list.map((m) => (typeof m?.name === 'string' ? m.name.slice(0, 60) : ''));
-    const parsed = raw.ok ? validateBackup(raw.data) : raw;
+    const parsed = raw.ok ? validateBackup(raw.data, { bytes: raw.bytes }) : raw;
     if (!parsed.ok) {
       const materials = names.map((name) => ({ name }));
       st.importProblems = { fileName, lines: storageErrorLines(parsed.errors, { materials }) };

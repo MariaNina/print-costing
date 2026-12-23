@@ -41,7 +41,7 @@ function thumbnail(form, image) {
   const zoomBtn = h('button', {
     type: 'button', testid: 'btn-zoom', attrs: { 'aria-label': 'Zoom the screenshot' },
     class: `relative block w-full rounded-lg overflow-hidden border border-base-300 bg-[#2b2b2b] cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${cropped ? 'max-h-[200px]' : 'max-h-[220px] sm:max-h-[320px] lg:max-h-[560px]'}`,
-    on: { click: () => dialog.showModal() },
+    on: { click: () => { if (dialog.isConnected) dialog.showModal(); } },
   },
   h('img', { src: image.url, alt: `Slicer screenshot ${image.name}`, class: `w-full h-full object-contain object-top ${form.banner === 'failed' ? 'blur-[2px]' : ''}` }),
   h('span', 'absolute bottom-2 right-2 badge bg-base-100/90 border-base-300 gap-1 text-base-content', icon('zoom'),
@@ -116,11 +116,15 @@ export function renderReview({ bar }) {
   const breakdown = h('div', 'md:col-span-8 xl:col-span-9 min-w-0',
     h('div', 'text-sm font-medium mb-1', 'Breakdown ', h('span', { class: 'font-normal text-base-content/70', text: '· shown only, not used in the price' })),
     h('dl', { class: 'grid grid-cols-2 sm:grid-cols-4 gap-2', testid: 'breakdown' },
-      ...bdLabels.map(([k, l]) => h('div', 'rounded-lg bg-base-200 px-3 py-2',
-        h('dt', { class: 'text-xs font-medium uppercase tracking-wide text-base-content/70', text: l }),
-        form.breakdown?.[k] != null
-          ? h('dd', { class: 'tabular-nums whitespace-nowrap', text: `${form.breakdown[k]} g` })
-          : h('dd', { class: 'text-base-content/70', text: '—' })))));
+      ...bdLabels.map(([k, l]) => {
+        const check = (form.breakdownCheck ?? []).includes(k);
+        return h('div', { class: `rounded-lg px-3 py-2 ${check ? 'bg-warning/15 border border-warning' : 'bg-base-200'}`, testid: `breakdown-${k}` },
+          h('dt', { class: 'text-xs font-medium uppercase tracking-wide text-base-content/70', text: l }),
+          form.breakdown?.[k] != null
+            ? h('dd', { class: 'tabular-nums whitespace-nowrap', text: `${form.breakdown[k]} g` })
+            : h('dd', { class: 'text-base-content/70', text: '—' }),
+          check ? h('dd', {}, h('span', { class: 'badge badge-warning badge-sm whitespace-nowrap', text: 'Check this value' })) : null);
+      })));
 
   // ---- Print time
   const plateCells = form.plates.map((p, i) => {

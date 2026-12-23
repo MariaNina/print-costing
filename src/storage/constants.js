@@ -6,7 +6,16 @@ export const SCHEMA_VERSION = 1;
 export const BACKUP_FORMAT = 'print-costing-backup';
 
 export const LIMITS = Object.freeze({
+  /** Any import file (settings backups are a few KB). */
   fileBytes: 20 * 1024 * 1024,
+  /**
+   * Export everything files (DEF-L001): up to 20,000 quotes at ≈7 KB each in compact JSON is
+   * ≈140 MB, so "all" files may be up to 256 MB, but only when the file starts with a
+   * print-costing "all" header and the size is in proportion to the quotes it holds.
+   */
+  backupBytes: 256 * 1024 * 1024,
+  /** Size allowance per quote above `fileBytes` (old pretty-printed exports are ≈15 KB/quote). */
+  quoteBytes: 64 * 1024,
   jsonDepth: 32,
   materials: 200,
   powerProfiles: 10,

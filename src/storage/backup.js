@@ -37,17 +37,46 @@ export function jsonDepth(text, limit = Infinity) {
 
 const reviver = (key, value) => (FORBIDDEN_KEYS.includes(key) ? undefined : value);
 
+const mb = (bytes) => Math.round(bytes / 1048576);
+
+/** True when the first bytes of a file look like an Export everything backup (format + scope "all"). */
+export function looksLikeFullBackup(head) {
+  return /^\s*\{[\s\S]*?"format"\s*:\s*"print-costing-backup"/.test(head) && /"scope"\s*:\s*"all"/.test(head);
+}
+
+const HEAD_BYTES = 64 * 1024;
+
 /**
- * Reads a backup from a string or a File/Blob. Returns { ok:true, data } (parsed, cleaned of
+ * Size check before the whole file is read (SEC-04). Files up to `maxBytes` (20 MB) are always
+ * read. Larger files up to `maxBackupBytes` (256 MB) are read only when their first 64 KB is an
+ * Export everything header, so a large random file is refused without loading it (DEF-L001).
+ */
+async function checkSize(size, readHead, { maxBytes, maxBackupBytes }) {
+  if (size <= maxBytes) return null;
+  if (size > maxBackupBytes) return fail(`The file is larger than ${mb(maxBackupBytes)} MB.`);
+  if (!looksLikeFullBackup(await readHead())) {
+    return fail(`The file is larger than ${mb(maxBytes)} MB. Only an Export everything backup may be larger (up to ${mb(maxBackupBytes)} MB).`);
+  }
+  return null;
+}
+
+/**
+ * Reads a backup from a string or a File/Blob. Returns { ok:true, data, bytes } (parsed, cleaned of
  * forbidden keys) or { ok:false, errors }.
  */
-export async function readBackupText(input, { maxBytes = LIMITS.fileBytes } = {}) {
+export async function readBackupText(input, { maxBytes = LIMITS.fileBytes, maxBackupBytes = LIMITS.backupBytes } = {}) {
   let text;
+  let bytes;
   if (typeof input === 'string') {
-    if (byteLength(input) > maxBytes) return fail(`The file is larger than ${Math.round(maxBytes / 1048576)} MB.`);
+    bytes = byteLength(input);
+    const bad = await checkSize(bytes, async () => input.slice(0, HEAD_BYTES), { maxBytes, maxBackupBytes });
+    if (bad) return bad;
     text = input;
   } else if (input && typeof input.size === 'number' && typeof input.text === 'function') {
-    if (input.size > maxBytes) return fail(`The file is larger than ${Math.round(maxBytes / 1048576)} MB.`);
+    bytes = input.size;
+    const head = async () => (typeof input.slice === 'function' ? input.slice(0, HEAD_BYTES).text() : '');
+    const bad = await checkSize(bytes, head, { maxBytes, maxBackupBytes });
+    if (bad) return bad;
     text = await input.text();
   } else {
     return fail('No file to import.');
@@ -59,14 +88,14 @@ export async function readBackupText(input, { maxBytes = LIMITS.fileBytes } = {}
   } catch {
     return fail('The file is not valid JSON.');
   }
-  return { ok: true, data };
+  return { ok: true, data, bytes };
 }
 
 /**
  * Validates parsed backup data. Returns { ok:true, backup } with clean settings, slot memory and
  * (scope "all") quotes, plus notes for dropped rows; or { ok:false, errors } listing every problem.
  */
-export function validateBackup(parsed) {
+export function validateBackup(parsed, { bytes = 0, maxBytes = LIMITS.fileBytes, quoteBytes = LIMITS.quoteBytes } = {}) {
   if (!isPlainObject(parsed)) return fail('The file is not a print-costing backup (top level must be an object).');
   if (parsed.format !== BACKUP_FORMAT) return fail('is not a print-costing backup', 'format');
   if (!SCOPES.includes(parsed.scope)) return fail(`must be one of ${SCOPES.join(', ')}`, 'scope');
@@ -117,6 +146,10 @@ export function validateBackup(parsed) {
     quotes = [];
     if (!Array.isArray(data.quotes)) errors.push({ path: 'quotes', message: 'must be a list' });
     else if (data.quotes.length > LIMITS.quotes) errors.push({ path: 'quotes', message: `must have at most ${LIMITS.quotes} entries` });
+    else if (bytes > maxBytes + data.quotes.length * quoteBytes) {
+      // A large file must be large because of its quotes (DEF-L001: size in proportion to content).
+      errors.push({ path: 'quotes', message: `${data.quotes.length} quotes can't make a ${mb(bytes)} MB file; it is not an unchanged Export everything backup` });
+    }
     else {
       data.quotes.forEach((q, i) => {
         const clean = cleanQuote(q, `quotes[${i}]`, errors);
@@ -136,7 +169,7 @@ export function validateBackup(parsed) {
 export async function parseBackup(input, opts) {
   const read = await readBackupText(input, opts);
   if (!read.ok) return read;
-  return validateBackup(read.data);
+  return validateBackup(read.data, { bytes: read.bytes, ...opts });
 }
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -150,10 +183,14 @@ export function isoWithOffset(ms) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
 }
 
-/** print-costing-<scope>-YYYY-MM-DD-HHmm.json in local time. */
+/**
+ * print-costing-settings-… / print-costing-backup-YYYY-MM-DD-HHmm.json in local time
+ * (DESIGN_SPEC §12.2: Export everything is a "backup" file; DEF-009).
+ */
 export function backupFileName(scope, ms) {
   const d = new Date(ms);
-  return `print-costing-${scope}-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
+  const word = scope === 'all' ? 'backup' : scope;
+  return `print-costing-${word}-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
 }
 
 const MATERIAL_EXPORT = ['id', 'name', 'spoolPricePerKg', 'refillPricePerKg', 'useRefill', 'powerProfile', 'floorMaterialId', 'premiumPct', 'sortOrder', 'isSeed'];
@@ -163,7 +200,11 @@ const QUOTE_EXPORT = ['uid', 'schemaVersion', 'appVersion', 'engineVersion', 'cr
 
 const pick = (obj, keys) => Object.fromEntries(keys.map((k) => [k, structuredClone(obj[k] ?? null)]));
 
-/** Builds the export document. `quotes` given → scope "all", else "settings". */
+/**
+ * Builds the export document as compact JSON (DEF-L001/L005: pretty-printing doubled the size,
+ * ≈14.5 KB → ≈7 KB per quote, so 20,000 quotes fit the import limit).
+ * `quotes` given → scope "all", else "settings".
+ */
 export function buildBackup({ materials, printerProfiles, pricingSettings, slotMemory, quotes, appVersion, now }) {
   const scope = quotes ? 'all' : 'settings';
   const data = {
@@ -174,5 +215,5 @@ export function buildBackup({ materials, printerProfiles, pricingSettings, slotM
   };
   if (quotes) data.quotes = quotes.map((q) => pick(q, QUOTE_EXPORT));
   const doc = { format: BACKUP_FORMAT, schemaVersion: SCHEMA_VERSION, appVersion, exportedAt: isoWithOffset(now), scope, data };
-  return { scope, fileName: backupFileName(scope, now), json: JSON.stringify(doc, null, 2), document: doc };
+  return { scope, fileName: backupFileName(scope, now), json: JSON.stringify(doc), document: doc };
 }

@@ -401,7 +401,7 @@ describe('export / import (REQ-026, REQ-043, D-007(5), TC-109–113)', () => {
       env.clock.tick();
     }
     const out = await src.exportEverything();
-    expect(out.fileName).toMatch(/^print-costing-all-/);
+    expect(out.fileName).toMatch(/^print-costing-backup-\d{4}-\d\d-\d\d-\d{4}\.json$/);
     expect(JSON.parse(out.json).data.quotes).toHaveLength(3);
 
     const target = await makeEnv().open();

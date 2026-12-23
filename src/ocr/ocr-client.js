@@ -48,6 +48,7 @@ export function createOcrClient({
   let tess = null;   // Promise<tesseract worker>
   let prep = null;   // preprocess Worker
   let seq = 0;
+  const retired = new WeakSet(); // tesseract workers that reset() has terminated or will terminate
 
   const getTesseract = () => {
     if (!tess) {
@@ -87,7 +88,13 @@ export function createOcrClient({
   const reset = async () => {
     const t = tess; tess = null;
     prep?.terminate(); prep = null;
-    if (t) { try { (await t).terminate(); } catch { /* already gone */ } }
+    if (t) {
+      try {
+        const w = await t;
+        retired.add(w);
+        await w.terminate();
+      } catch { /* already gone */ }
+    }
   };
 
   /** Load the engine and model in idle time so the first screenshot does not pay for it (ARCH §6). */
@@ -123,7 +130,13 @@ export function createOcrClient({
       const worker = await getTesseract();
       const variants = pre.variants.map((v) => ({ name: v.name, input: v.blob }));
       const { extraction, perVariant, parseMs } = await runVariants(variants, async (input) => {
-        const { data } = await worker.recognize(input);
+        // DEF-M001: tesseract.js reads a Blob with a FileReader (a separate task) before it posts the
+        // job, and its post is an async function, so a reset() in that gap made an unhandled
+        // "Cannot read properties of null (reading 'postMessage')". Read the bytes here, check for
+        // a cancel, then hand over a Uint8Array, which tesseract posts without leaving this task.
+        const bytes = input instanceof Blob ? new Uint8Array(await input.arrayBuffer()) : input;
+        if (inner.signal.aborted || retired.has(worker)) throw new Error('aborted');
+        const { data } = await worker.recognize(bytes);
         return { text: data.text, confidence: data.confidence };
       }, {
         earlyExit,

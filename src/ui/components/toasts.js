@@ -4,6 +4,24 @@ import Swal from 'sweetalert2/dist/sweetalert2.esm.js';
 import 'sweetalert2/dist/sweetalert2.css';
 
 /**
+ * DEF-L007: every SweetAlert2 icon adds a `change` listener to a NEW
+ * matchMedia('(prefers-color-scheme: dark)') list and never removes it, so each toast left one
+ * more listener (and its MediaQueryList) behind. Its handler is one shared function, so handing
+ * Swal the same list every time lets addEventListener de-duplicate it: one listener, ever.
+ * @param {Window} [win]
+ */
+export function shareColorSchemeQuery(win = globalThis.window) {
+  if (!win?.matchMedia || win.matchMedia.sharedScheme) return;
+  const original = win.matchMedia.bind(win);
+  const SCHEME = '(prefers-color-scheme: dark)';
+  let shared = null;
+  const matchMedia = (query) => (query === SCHEME ? (shared ??= original(query)) : original(query));
+  matchMedia.sharedScheme = true;
+  win.matchMedia = matchMedia;
+}
+shareColorSchemeQuery();
+
+/**
  * Dialogs styled with the DaisyUI theme.
  * SECURITY (SEC-001): SweetAlert2's `title`, `html` and `footer` options are parsed
  * as HTML. Never pass untrusted data (file names, OCR text, user input) to them;
