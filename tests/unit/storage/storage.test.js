@@ -382,7 +382,7 @@ describe('export / import (REQ-026, REQ-043, D-007(5), TC-109–113)', () => {
     await s.updatePricingSettings({ roundingStep: 10 });
     const parsed = await s.parseBackup(exported.json);
     expect(parsed.ok).toBe(true);
-    expect(await s.previewImport(parsed.backup)).toEqual({ scope: 'settings', materials: 7, pricesDiffer: 1, quotesNew: 0, quotesSkipped: 0 });
+    expect(await s.previewImport(parsed.backup)).toEqual({ scope: 'settings', materials: 7, pricesDiffer: 1, quotesNew: 0, quotesSkipped: 0, quotesRepeated: 0 });
     const res = await s.importBackup(parsed.backup);
     expect(res.message).toBe('Imported 7 materials, settings.');
     const after = await s.getSettings();
@@ -429,8 +429,31 @@ describe('export / import (REQ-026, REQ-043, D-007(5), TC-109–113)', () => {
     const target = createStorage({ indexedDB: makeEnv().factory, IDBKeyRange, persist: async () => false });
     await target.open();
     const p = await target.parseBackup(JSON.stringify(doc));
-    expect(await target.previewImport(p.backup)).toMatchObject({ quotesNew: 1, quotesSkipped: 1 });
-    expect(await target.importBackup(p.backup)).toMatchObject({ quotesAdded: 1, quotesSkipped: 1 });
+    // DEF-104: an in-file repeat is not "already here"
+    expect(await target.previewImport(p.backup)).toMatchObject({ quotesNew: 1, quotesSkipped: 0, quotesRepeated: 1 });
+    expect(await target.importBackup(p.backup)).toMatchObject({ quotesAdded: 1, quotesSkipped: 0, quotesRepeated: 1 });
+    expect(await target.countQuotes()).toBe(1);
+  });
+
+  it('DEF-104: 4 quotes in the file, 2 already here + 1 repeat → 1 added, 2 already here, 1 repeat', async () => {
+    const env = makeEnv();
+    const src = await env.open();
+    for (const n of ['a', 'b', 'c']) {
+      await src.saveQuote(quoteDraft({ itemName: n }));
+      env.clock.tick();
+    }
+    const doc = JSON.parse((await src.exportEverything()).json);
+    doc.data.quotes.push(doc.data.quotes[2]); // repeat of a quote the target doesn't have
+    const keep = doc.data.quotes.slice(0, 2); // the target already has these two
+    const target = createStorage({ indexedDB: makeEnv().factory, IDBKeyRange, persist: async () => false });
+    await target.open();
+    const seed = { ...doc, data: { ...doc.data, quotes: keep } };
+    await target.importBackup((await target.parseBackup(JSON.stringify(seed))).backup);
+    const p = await target.parseBackup(JSON.stringify(doc));
+    expect(p.backup.quotes).toHaveLength(4);
+    expect(await target.previewImport(p.backup)).toMatchObject({ quotesNew: 1, quotesSkipped: 2, quotesRepeated: 1 });
+    expect(await target.importBackup(p.backup)).toMatchObject({ quotesAdded: 1, quotesSkipped: 2, quotesRepeated: 1 });
+    expect(await target.countQuotes()).toBe(3);
   });
 
   it('invalid files are rejected and nothing is written (TC-112)', async () => {

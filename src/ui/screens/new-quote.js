@@ -205,8 +205,16 @@ function readingView() {
         button('Type values instead', { cls: 'btn btn-ghost text-primary max-sm:flex-1', testid: 'link-type-values', onClick: typeValues }))));
 }
 
-function dropView() {
-  const fileInput = h('input', {
+/**
+ * One file input for the app's lifetime, moved into each new drop view (DEF-L007). A fresh input
+ * per render let anything holding the old input (an automation handle from `setInputFiles`, an
+ * extension, a pending `change` event) keep the whole detached drop view and its 5 listeners
+ * alive; a reused input pins nothing but itself.
+ */
+let sharedInput = null;
+function fileInputEl() {
+  if (sharedInput && sharedInput.ownerDocument === document) return sharedInput;
+  sharedInput = h('input', {
     type: 'file', class: 'hidden', testid: 'file-input', attrs: { accept: 'image/png,image/jpeg', 'aria-hidden': 'true', tabindex: '-1' },
     on: {
       change: (e) => {
@@ -217,6 +225,11 @@ function dropView() {
       },
     },
   });
+  return sharedInput;
+}
+
+function dropView() {
+  const fileInput = fileInputEl();
   const browse = () => fileInput.click();
   const zone = h('div', {
     class: 'group flex-1 min-h-[320px] lg:min-h-[calc(100dvh-20rem)] rounded-2xl border-2 border-dashed border-base-content/40 bg-base-100 hover:border-primary hover:bg-[var(--brand-tint)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors flex flex-col items-center justify-center gap-4 sm:gap-5 p-5 sm:p-8 text-center',

@@ -1,7 +1,7 @@
 // Phase 5 UI defects in the pure view logic: DEF-006 (negative margin), DEF-M004 (order size
 // thousands separator), DEF-M002 (long headlines shrink to fit).
 import { describe, it, expect } from 'vitest';
-import { count, marginPct, headlineSize, peso } from '../../../src/ui/format.js';
+import { count, marginPct, fitHeadline, peso } from '../../../src/ui/format.js';
 import { formatPeso } from '../../../src/ui/screens/settings-model.js';
 import { quoteViewModel } from '../../../src/ui/screens/history-model.js';
 import { resultViewModel } from '../../../src/ui/screens/result.js';
@@ -42,10 +42,12 @@ describe('format helpers', () => {
     expect(formatPeso(-36.71)).toBe(`${MINUS}₱36.71`);
     expect(peso(-36.71)).toBe(`${MINUS}₱36.71`);
   });
-  it('headlineSize keeps short prices and fits long ones to the card', () => {
-    expect(headlineSize('₱265.00', 'text-3xl')).toBe('text-3xl');
-    expect(headlineSize('₱166,572,830.00', 'text-3xl')).toMatch(/cqi/);
-    expect(headlineSize('₱1,670.00', 'text-3xl')).toBe('text-3xl');
+  it('fitHeadline sets the fitted length from the text (DEF-101)', () => {
+    const el = { textContent: '₱999,999.99', style: { props: {}, setProperty(k, v) { this.props[k] = v; } } };
+    fitHeadline(el);
+    expect(el.style.props['--fit-len']).toBe('11');
+    fitHeadline(el, '₱5.00');
+    expect(el.style.props['--fit-len']).toBe('6');
   });
 });
 

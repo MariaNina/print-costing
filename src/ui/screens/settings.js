@@ -10,7 +10,7 @@ import { downloadText, errorLine, h, icon, onLeave } from '../components/dom.js'
 import {
   MACHINE_FIELDS, RANGES, autoDepreciation, checkRange, countErrors, deleteBlockedText, feesTooHigh,
   fieldMessage, floorUsers, formatPeso, lastExportText, materialToDraft, parseField, saveStatusText,
-  storageErrorLines, toInputText, validateMaterialDraft,
+  restoreConfirmText, restoreDoneText, storageErrorLines, toInputText, validateMaterialDraft,
 } from './settings-model.js';
 
 const SAVE_DELAY_MS = 350;
@@ -860,7 +860,7 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
       icon: 'question',
       titleText: all ? 'Restore this backup?' : 'Replace your settings?',
       text: all
-        ? `“${fileName}” is an Export everything file: settings (${p.materials} filaments) and ${p.quotesNew + p.quotesSkipped} saved quotes. Your settings are replaced. ${p.quotesNew} quotes are added to History; ${p.quotesSkipped} already here are kept, and the same quote is never added twice.`
+        ? restoreConfirmText(fileName, p)
         : `Use the settings in “${fileName}” (${p.materials} filaments)? Your current settings are replaced. Saved quotes are kept.`,
       showCancelButton: true, showDenyButton: true,
       confirmButtonText: all ? 'Restore' : 'Import',
@@ -873,10 +873,10 @@ export function createSettingsView({ getStorage = storageReady } = {}) {
     try {
       cancelAllSaves(); // the import replaces every setting; an older typed value must not win
       const res = await st.storage.importBackup(parsed.backup);
-      log.info('settings', all ? `Backup restored: ${res.quotesAdded} quotes added, ${res.quotesSkipped} skipped` : 'Settings imported');
+      log.info('settings', all ? `Backup restored: ${res.quotesAdded} added, ${res.quotesSkipped} already here, ${res.quotesRepeated ?? 0} repeated in the file` : 'Settings imported');
       await reload();
       toast(all ? 'Backup restored' : 'Settings imported', {
-        text: all ? `Settings replaced; ${res.quotesAdded} quotes added to History.` : `${res.materials} filaments and all settings loaded.`,
+        text: all ? restoreDoneText(res) : `${res.materials} filaments and all settings loaded.`,
       });
     } catch (e) {
       log.error('settings', `Import failed: ${e?.message ?? e}`);

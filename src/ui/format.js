@@ -55,18 +55,12 @@ export function marginPct(value) {
   return n < 0 ? `${MINUS}${s}%` : `${s}%`;
 }
 
-// Headline sizes that shrink with the card (container query units) once the price is long, so
-// ₱166,572,830.00 fits a 1024 px card (DEF-M002). The card needs `[container-type:inline-size]`.
-// Literal class names so Tailwind generates them.
-const FIT = {
-  '1.875rem': ['text-[length:min(1.875rem,13cqi)]', 'text-[length:min(1.875rem,11cqi)]', 'text-[length:min(1.875rem,9cqi)]'],
-  '2.25rem': ['text-[length:min(2.25rem,13cqi)]', 'text-[length:min(2.25rem,11cqi)]', 'text-[length:min(2.25rem,9cqi)]'],
-};
+// Price headlines fit their card at every width (DEF-101, DEF-M002): the `.price-fit` class in
+// main.css sizes the font from the card width (container query units) and the text length. The
+// card needs `[container-type:inline-size]`; the cap is set with a --fit-cap utility class (e.g. 2.25rem).
 
-/** Font-size class for a price headline: `short` up to 10 characters, else a fitted size capped at `cap`. */
-export function headlineSize(text, short, cap = '1.875rem') {
-  const len = String(text).length;
-  if (len <= 10) return short;
-  const [a, b, c] = FIT[cap] ?? FIT['1.875rem'];
-  return len <= 12 ? a : len <= 15 ? b : c;
+/** Sets the length the headline font is fitted to (CSSOM custom property, CSP-safe). */
+export function fitHeadline(el, text = el.textContent) {
+  el.style.setProperty('--fit-len', String(Math.max(String(text).length, 6)));
+  return el;
 }

@@ -283,7 +283,10 @@ export function createStorage(options = {}) {
       return parseBackup(input, opts);
     },
 
-    /** Counts for the confirm step: materials, prices that differ, quotes new / already here. */
+    /**
+     * Counts for the confirm step: materials, prices that differ, quotes new / already here /
+     * repeated inside the file (a uid listed twice is added once; DEF-104).
+     */
     async previewImport(backup) {
       const current = await db.materials.toArray();
       const byKey = new Map(current.map((m) => [m.nameKey, m]));
@@ -294,16 +297,18 @@ export function createStorage(options = {}) {
       }).length;
       let quotesNew = 0;
       let quotesSkipped = 0;
+      let quotesRepeated = 0;
       if (backup.quotes) {
         const existing = new Set(await db.quotes.orderBy('uid').keys());
         const seen = new Set();
         for (const q of backup.quotes) {
-          if (existing.has(q.uid) || seen.has(q.uid)) quotesSkipped += 1;
+          if (seen.has(q.uid)) quotesRepeated += 1;
+          else if (existing.has(q.uid)) quotesSkipped += 1;
           else quotesNew += 1;
           seen.add(q.uid);
         }
       }
-      return { scope: backup.scope, materials: backup.materials.length, pricesDiffer, quotesNew, quotesSkipped };
+      return { scope: backup.scope, materials: backup.materials.length, pricesDiffer, quotesNew, quotesSkipped, quotesRepeated };
     },
 
     /**
@@ -322,10 +327,17 @@ export function createStorage(options = {}) {
           await db.slotMemory.bulkPut(backup.slotMemory.map((s) => ({ ...s, updatedAt: t })));
           let added = 0;
           let skipped = 0;
+          let repeated = 0;
           if (backup.quotes) {
             const existing = new Set(await db.quotes.orderBy('uid').keys());
+            const seen = new Set();
             const fresh = [];
             for (const q of backup.quotes) {
+              if (seen.has(q.uid)) {
+                repeated += 1; // listed twice in this file: the first copy decides
+                continue;
+              }
+              seen.add(q.uid);
               if (existing.has(q.uid)) {
                 skipped += 1;
                 continue;
@@ -341,11 +353,12 @@ export function createStorage(options = {}) {
             for (let i = 0; i < fresh.length; i += 1000) await db.quotes.bulkAdd(fresh.slice(i, i + 1000));
             added = fresh.length;
           }
-          const quotesText = backup.quotes ? `, ${added} quotes (${skipped} already here, skipped)` : '';
+          const quotesText = backup.quotes ? `, ${added} quotes (${skipped} already here, skipped${repeated ? `; ${repeated} repeated in the file` : ''})` : '';
           return {
             materials: backup.materials.length,
             quotesAdded: added,
             quotesSkipped: skipped,
+            quotesRepeated: repeated,
             notes: backup.notes ?? [],
             message: `Imported ${backup.materials.length} materials, settings${quotesText}.`,
           };

@@ -244,3 +244,32 @@ export function formatDateTime(ms) {
   }).formatToParts(new Date(ms)).forEach((p) => { parts[p.type] = p.value; });
   return `${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute} ${String(parts.dayPeriod).toUpperCase()}`;
 }
+
+/** "1 quote" / "2 quotes" with a thousands separator (DEF-104). */
+export function plural(n, one, many = `${one}s`) {
+  return `${Number(n).toLocaleString('en-PH')} ${n === 1 ? one : many}`;
+}
+
+/**
+ * Restore confirm text from previewImport counts (DEF-104): correct plurals, and a uid repeated
+ * inside the file is reported on its own instead of as "already here".
+ */
+export function restoreConfirmText(fileName, p) {
+  const repeated = p.quotesRepeated ?? 0;
+  const inFile = p.quotesNew + p.quotesSkipped + repeated;
+  const parts = [
+    `“${fileName}” is an Export everything file: settings (${plural(p.materials, 'filament')}) and ${plural(inFile, 'saved quote')}.`,
+    'Your settings are replaced.',
+    `${plural(p.quotesNew, 'quote')} ${p.quotesNew === 1 ? 'is' : 'are'} added to History`
+      + (p.quotesSkipped ? `; ${plural(p.quotesSkipped, 'quote')} already here ${p.quotesSkipped === 1 ? 'is' : 'are'} kept` : '')
+      + (repeated ? `; ${plural(repeated, 'quote is', 'quotes are')} listed twice in the file and added once` : '')
+      + '.',
+    'The same quote is never added twice.',
+  ];
+  return parts.join(' ');
+}
+
+/** Toast text after a restore: "Settings replaced; 1 quote added to History." */
+export function restoreDoneText(res) {
+  return `Settings replaced; ${plural(res.quotesAdded, 'quote')} added to History.`;
+}

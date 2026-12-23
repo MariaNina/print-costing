@@ -12,7 +12,7 @@ import { h, icon, heading } from '../dom.js';
 import { setActionBar, button } from '../components/action-bar.js';
 import { toast, Popup } from '../components/toasts.js';
 import { downloadBlob, copyToClipboard } from '../download.js';
-import { peso, pesoRange, pesoRate, grams as fmtGrams, markup, pct1, isLoss, count, marginPct, headlineSize } from '../format.js';
+import { peso, pesoRange, pesoRate, grams as fmtGrams, markup, pct1, isLoss, count, marginPct, fitHeadline } from '../format.js';
 import { noQuoteView } from './review.js';
 import { reviewBlockedView } from './details.js';
 
@@ -118,10 +118,11 @@ function priceCard(c) {
   h('div', 'flex items-center justify-between gap-2 min-h-[1.5rem]',
     h('span', { class: 'text-xs font-semibold uppercase tracking-wide text-base-content/70', text: `${c.title} \u00b7 ${c.unit}` }),
     c.badge ? h('span', { class: 'badge badge-primary badge-sm whitespace-nowrap', text: c.badge, testid: 'price-badge' }) : null),
-  h('div', {
-    class: `${c.headline.length > 10 ? headlineSize(c.headline, '', c.highlighted ? '2.25rem' : '1.875rem') : `text-4xl ${c.highlighted ? 'lg:text-5xl' : ''}`} ${c.highlighted ? 'text-primary' : ''} font-bold tabular-nums tracking-tight whitespace-nowrap`,
+  fitHeadline(h('div', {
+    // text-4xl, highlighted text-5xl from 1024 px, shrunk to fit long amounts (DEF-101)
+    class: `price-fit ${c.highlighted ? '[--fit-cap:2.25rem] lg:[--fit-cap:3rem] text-primary' : '[--fit-cap:2.25rem]'} font-bold tabular-nums tracking-tight whitespace-nowrap`,
     testid: 'price-headline', text: c.headline,
-  }),
+  })),
   h('div', { class: 'text-sm text-base-content/70 tabular-nums', testid: 'price-range', text: c.range }),
   h('div', { class: 'text-sm text-base-content/70', testid: 'price-basis', text: c.basis }),
   h('div', 'mt-auto pt-3',
