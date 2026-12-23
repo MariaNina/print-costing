@@ -49,7 +49,7 @@ describe('rows and the read-only view', () => {
     expect(vm.prices.map((p) => [p.key, p.headline, p.highlight])).toEqual([
       ['wholesale', '₱155.00', false], ['retail', '₱265.00', true], ['direct', '₱280.00', false], ['ecommerce', '₱345.00', false],
     ]);
-    expect(vm.prices[0].range).toBe('Range ₱150.00 – ₱165.00');
+    expect(vm.prices[0].range).toBe('Range ₱145.74 – ₱161.08');
     expect(vm.prices[1].profit).toBe('Profit ₱188.29 · margin 71.1%');
     expect(vm.prices[3].basis).toBe('Order of 1 · incl. ₱30.00 packaging + 17.5% fees, added on top');
     expect(vm.cost.map((c) => c.value)).toEqual(['₱141.86', '₱21.88', '₱143.08', '₱0.00', '₱306.82', '₱76.71']);
