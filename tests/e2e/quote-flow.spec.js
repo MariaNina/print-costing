@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
 const SAMPLE_01 = fileURLToPath(new URL('../fixtures/ocr/sample-01.png', import.meta.url));
+const SAMPLE_04 = fileURLToPath(new URL('../fixtures/ocr/sample-04.png', import.meta.url));
 
 /** Collects console errors and requests to other origins for the whole test. */
 function watch(page, baseURL) {
@@ -215,6 +216,28 @@ test.describe('quote flow', () => {
     await page.getByTestId('btn-zoom').click();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('zoom-dialog')).toHaveJSProperty('open', false);
+    await expect(page.getByTestId('btn-next')).toBeEnabled();
+    check();
+  });
+
+  test('sample-04 (one filament, no Total row) via Browse: slot and derived Total filled, Total amber', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const check = watch(page, baseURL);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto('./');
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByTestId('btn-browse').click();
+    await (await chooser).setFiles(SAMPLE_04);
+    await expect(page).toHaveURL(/#\/review$/, { timeout: 60_000 });
+    await expect(page.getByTestId('slot-grams-0')).toHaveValue('398.73');
+    await expect(page.getByTestId('slot-grams-1')).toHaveCount(0);
+    await expect(page.getByTestId('total-grams')).toHaveValue('398.73');
+    await expect(page.getByTestId('total-grams').locator('xpath=ancestor::*[contains(@class,"input-warning")][1]')).toHaveCount(1);
+    await expect(page.getByTestId('total-grams').locator('xpath=ancestor::*[contains(@class,"input-error")]')).toHaveCount(0);
+    for (const [i, t] of ['4h49m', '2h47m', '3h30m', '1h20m'].entries()) await expect(page.getByTestId(`plate-time-${i}`)).toHaveValue(t);
+    await expect(page.getByTestId('total-time')).toHaveValue('12h27m');
+    await expect(page.getByTestId('breakdown-model')).toContainText('397.62 g');
+    await expect(page.getByTestId('breakdown-support')).toContainText('1.11 g');
     await expect(page.getByTestId('btn-next')).toBeEnabled();
     check();
   });

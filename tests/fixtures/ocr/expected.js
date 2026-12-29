@@ -16,7 +16,20 @@ export const EXPECTED = {
     'total.Model': 69.16, 'total.Support': 2.30, 'total.Purged': 0.84, 'total.Tower': 0.71,
     'plate1.time': '2h25m', 'plate2.time': '1h5m', 'time.total': '3h30m',
   },
+  // Single filament, no Purged/Tower columns and no Total row (a "Total cost:" line instead):
+  // the slicer table cropped from the owner's Review-step screenshot, upscaled 2×. total.* are
+  // derived from the only slot. total.Purged / total.Tower are absent (column not shown).
+  'sample-04.png': {
+    'slot1.Total': 398.73, 'total.Total': 398.73,
+    'total.Model': 397.62, 'total.Support': 1.11,
+    'plate1.time': '4h49m', 'plate2.time': '2h47m', 'plate3.time': '3h30m', 'plate4.time': '1h20m', 'time.total': '12h27m',
+  },
 };
 
-export const EXPECTED_SLOTS = { 'sample-01.png': [1, 2], 'sample-02.png': [1, 3], 'sample-03.png': [1, 2] };
-export const EXPECTED_PLATES = { 'sample-01.png': [1, 2], 'sample-02.png': [1, 2, 3], 'sample-03.png': [1, 2] };
+/** Columns a sample does not show: the field is blank with `absent: true`, never red. */
+export const EXPECTED_ABSENT = { 'sample-04.png': ['total.Purged', 'total.Tower'] };
+/** Fields derived from the slots because the screenshot has no Total row (amber, `derived: true`). */
+export const EXPECTED_DERIVED = { 'sample-04.png': ['total.Total', 'total.Model', 'total.Support'] };
+
+export const EXPECTED_SLOTS = { 'sample-01.png': [1, 2], 'sample-02.png': [1, 3], 'sample-03.png': [1, 2], 'sample-04.png': [1] };
+export const EXPECTED_PLATES = { 'sample-01.png': [1, 2], 'sample-02.png': [1, 2, 3], 'sample-03.png': [1, 2], 'sample-04.png': [1, 2, 3, 4] };

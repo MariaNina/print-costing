@@ -159,20 +159,49 @@ export function extractFromTexts(texts) {
   const nCols = columns.length;
 
   const groups = new Map();
+  // Grams tokens of a row → candidate lists per column, or null when this variant casts no vote.
+  const cellCandidates = (row) => {
+    if (!row.gramsRaw || !gramsUsable) return null;
+    const gt = row.gramsRaw.filter((t) => /\d/.test(t));
+    if (gt.length !== nCols) return null;            // column shift: this variant casts no vote
+    return gt.map((t) => gramCandidates(t));
+  };
+  const vote = (g, cands) => cands.forEach((list, i) => list.forEach((v, k) => {
+    const m = g.cells[i];
+    m.set(v, (m.get(v) || 0) + (k === 0 ? 1 : 0.9));
+  }));
+  const groupFor = (key, kind, slot) => {
+    if (!groups.has(key)) groups.set(key, { kind, slot, cells: columns.map(() => new Map()) });
+    return groups.get(key);
+  };
+  const orphansByVariant = [];
   for (const p of parsed) {
+    const orphans = [];
     for (const row of p.rows) {
+      if (row.kind === 'orphan') { const c = cellCandidates(row); if (c) orphans.push(c); continue; }
       if (row.kind === 'slot' && (row.slot === null || row.slot < 1)) continue;
-      const key = row.kind === 'total' ? 'total' : `slot${row.slot}`;
-      if (!groups.has(key)) groups.set(key, { kind: row.kind, slot: row.slot, cells: columns.map(() => new Map()) });
-      const g = groups.get(key);
-      if (!row.gramsRaw || !gramsUsable) continue;
-      const gt = row.gramsRaw.filter((t) => /\d/.test(t));
-      if (gt.length !== nCols) continue;              // column shift: this variant casts no vote
-      gt.forEach((t, i) => gramCandidates(t).forEach((v, k) => {
-        const m = g.cells[i];
-        m.set(v, (m.get(v) || 0) + (k === 0 ? 1 : 0.9));
-      }));
+      const g = groupFor(row.kind === 'total' ? 'total' : `slot${row.slot}`, row.kind, row.slot);
+      const cands = cellCandidates(row);
+      if (cands) vote(g, cands);
     }
+    orphansByVariant.push(orphans);
+  }
+  // Orphan grams lines (meters line not read): attach by value to the one row whose Total cell
+  // already holds one of the orphan's Total candidates. With no Total row and at most one slot
+  // row in the whole table, the leftover orphan (≤1 per variant) is that single slot's grams.
+  const named = [...groups.values()];
+  const leftovers = orphansByVariant.map((orphans) => orphans.filter((cands) => {
+    const hits = named.filter((g) => cands[nCols - 1].some((v) => g.cells[nCols - 1].has(v)));
+    if (hits.length !== 1) return true;
+    vote(hits[0], cands);
+    return false;
+  }));
+  const notes = [];
+  const slotGroups = named.filter((g) => g.kind === 'slot');
+  if (!groups.has('total') && slotGroups.length <= 1 && leftovers.some((l) => l.length) && leftovers.every((l) => l.length <= 1)) {
+    const g = slotGroups[0] || groupFor('slot1', 'slot', 1);
+    if (!slotGroups.length) notes.push('Filament slot number not read; assumed slot 1.');
+    leftovers.forEach((l) => l.forEach((cands) => vote(g, cands)));
   }
 
   const fields = {};
@@ -190,17 +219,29 @@ export function extractFromTexts(texts) {
       row[c] = field(v, gramConfidence(v, sol.ok, support), v === null ? 'not read' : sol.ok ? 'row sum closes' : 'row sum does not close');
       fields[`${key}.${c}`] = row[c];
     });
-    rowChecks.push({ id: `row-${key}`, pass: sol.combo.every((v) => v !== null) ? sol.ok : null, message: `${key === 'total' ? 'Total row' : `Slot ${g.slot}`}: Model + Support + Purged + Tower = Total` });
+    rowChecks.push({ id: `row-${key}`, pass: sol.combo.every((v) => v !== null) ? sol.ok : null, message: `${key === 'total' ? 'Total row' : `Slot ${g.slot}`}: ${columns.slice(0, -1).join(' + ')} = Total` });
     if (g.kind === 'total') totalRow = row;
     else slots.push({ slot: g.slot, grams: row.Total || blankField() });
   }
   slots.sort((a, b) => a.slot - b.slot);
 
-  const totalGrams = totalRow?.Total || blankField();
+  // No Total row (single-filament screenshots show "Total cost:" right under the slot): the
+  // totals are the slot sums, shown amber ('medium', "check") and marked derived — never red
+  // when every slot value was read, never 'high' because nothing on screen confirms them.
+  const derive = (c) => {
+    const vals = slots.map((s) => fields[`slot${s.slot}.${c}`]);
+    if (!vals.length || vals.some((f) => !f || f.value === null)) return blankField('no Total row and a slot value is missing');
+    const sum = vals.reduce((a, f) => a + Math.round(f.value * 100), 0) / 100;
+    const why = slots.length === 1 ? 'no Total row: taken from the only slot' : 'no Total row: sum of the slots';
+    return { ...field(sum, 'medium', why), derived: true };
+  };
+  const derived = !totalRow && slots.length > 0 && gramsUsable;
+  if (derived) notes.push('No Total row in the screenshot: totals are the slot sums.');
+  const totalGrams = totalRow?.Total || (derived ? derive('Total') : blankField());
   fields['total.Total'] = totalGrams;
   const pick = (c) => (totalRow && totalRow[c]) || (header && !header.includes(c)
     ? { ...field(null, 'high', 'column not shown in this screenshot'), absent: true }
-    : blankField());
+    : derived ? derive(c) : blankField());
   const breakdown = { model: pick('Model'), support: pick('Support'), purged: pick('Purged'), tower: pick('Tower') };
   ['Model', 'Support', 'Purged', 'Tower'].forEach((c) => { fields[`total.${c}`] = breakdown[c.toLowerCase()]; });
 
@@ -241,7 +282,6 @@ export function extractFromTexts(texts) {
     checks = [...formChecks(), ...rowChecks]; // the checks describe what the form will show
   }
 
-  const notes = [];
   if (!parsed.some((p) => p.sawTimeSection)) notes.push('Image ends early: the time section is missing.');
   if (!header) notes.push('Table header not found.');
 

@@ -3,7 +3,7 @@
 > Single source of truth for status, plan and history. Read this before resuming work.
 
 ## Current Status
-_Last updated: 2026-12-22 19:55 (UTC+08)_
+_Last updated: 2026-12-29 12:24 (UTC+08)_
 
 - **Phase:** Phase 4 Build — scaffold in place (OPS-002 part 1)
 - **State:** Scaffold builds and passes lint, Vitest (2/2), Playwright Chromium (1/1) and `npm run package`. Modules are empty placeholders for their owners. CI/Release workflows written but never run (no GitHub repo yet).
@@ -30,6 +30,14 @@ _Last updated: 2026-12-22 19:55 (UTC+08)_
 
 ## Change Log
 <!-- Newest first. One entry per change set / commit / push. -->
+
+### 2026-12-29 12:24 — OCR: single-filament screenshots without a Total row (Gary, SCR-002 follow-up)
+- **Commit:** branch `fix/ocr-single-filament` · pushed: yes · PR: see below (open, not merged)
+- **Problem (owner report, sample-04):** a Bambu Studio table with one filament slot, only Model / Support / Total columns and a "Total cost:" line instead of a Total grams row came back with slot 1 grams, Total grams, Model and Support blank (plate times fine).
+- **Root cause:** three things in the parser/solver, not the column list (the header already gave Model/Support/Total). (1) Tesseract (PSM 6) drops the slot's meters line that sits right under the header rule, so the grams line had no row to attach to and was thrown away — this alone blanked slot 1 in all 3 variants of a 2× upscale. (2) When the meters line is read, units split off by a space (`13332 m`, `398.73 ¢g`) made the meters line fail the "≥2 meters tokens" rule and spaced grams lines fail the grams-line rule. (3) `extract.js` only ever took Total grams and the breakdown from a Total row.
+- **Fixed:** `src/ocr/parser.js` glues a lone unit token back onto the number before it (only after a ≥2-digit token, so swatch junk next to a slot number is never glued); a grams line in the table section with no meters line above is kept as an `orphan` row. `src/ocr/extract.js` attaches an orphan to the one row whose Total cell already holds one of its candidates (by value, ambiguous → no vote); with no Total row and at most one slot row in the whole table, the leftover orphan (≤1 per variant) is that slot's grams (note "slot number not read; assumed slot 1" when no variant read the slot number). With no Total row, `total.Total` and each shown breakdown column are the slot sums, `confidence: 'medium'` (amber "Check this value"), `derived: true`, note "No Total row in the screenshot: totals are the slot sums."; if any slot value is blank the derived total is blank (red), never a partial sum. Columns missing from the header stay `absent` (Purged/Tower here). Row-check message lists the real columns ("Model + Support = Total"). "Total cost:" still ends the table and is never read as grams. Tried and dropped: erasing table rules in preprocessing (did not bring the line back and broke the Total/time rows of samples 01–03).
+- **Tests:** fixture `tests/fixtures/ocr/sample-04.png` (slicer table cropped from the owner's Review screenshot, x 266–649 / y 298–554, Lanczos 2×) + recorded OCR text `tests/fixtures/ocr/text/sample-04.*.txt`; `expected.js` adds sample-04 (slot1 398.73, total 398.73 derived, Model 397.62, Support 1.11, Purged/Tower absent, plates 4h49m/2h47m/3h30m/1h20m, total 12h27m) plus `EXPECTED_ABSENT` / `EXPECTED_DERIVED`. Real OCR (`ocr-samples.test.js`) runs sample-04 like the others, and checks absent/derived on every sample (01–03: none derived). `parser.test.js`: recorded-text sample-04, spaced units, orphan rows, single slot no Total row, "Total cost" not grams, meters line lost in every variant, orphan matched by value, 2 orphans not guessed, multi-slot sum, missing slot → blank total, Model+Total-only header. Playwright `quote-flow.spec.js`: sample-04 via Browse fills slot 398.73, Total 398.73 (amber, not red), 4 plates, 12h27m, breakdown 397.62 / 1.11.
+- **Notes:** lint 0; Vitest 610 passed / 0 failed / 0 skipped (42 files); Playwright Chromium 80/80 against `npm run build` + `vite preview --port 4291 --strictPort` (PW_CHROMIUM_PATH=/usr/bin/google-chrome); server stopped. Samples 01–03 unchanged (all values, high). Also read correctly from the 1× crop and the crop with the light border. Not fixed: at 3× upscale one variant reads plate 4 as `1Th20m` and the plate is blanked (time parser, separate issue).
 
 ### 2026-12-23 — Service worker kill switch and update safety (Eren, SEC-13 #4, SEC-002 follow-ups)
 - **Commit:** see branch `fix/sw-kill-switch` · pushed: yes · PR: https://github.com/MariaNina/print-costing/pull/12 (open, not merged)

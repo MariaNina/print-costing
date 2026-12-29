@@ -4,7 +4,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { readPng } from '../../helpers/png.js';
 import { createNodeOcr, cropRgba, invertRgba, gaussianBlurRgba, nonSlicerImage } from '../../helpers/ocr-node.js';
-import { EXPECTED, EXPECTED_SLOTS, EXPECTED_PLATES } from '../../fixtures/ocr/expected.js';
+import { EXPECTED, EXPECTED_SLOTS, EXPECTED_PLATES, EXPECTED_ABSENT, EXPECTED_DERIVED } from '../../fixtures/ocr/expected.js';
 
 const fixture = (name) => readPng(fileURLToPath(new URL(`../../fixtures/ocr/${name}`, import.meta.url)));
 const T = 60_000;
@@ -55,6 +55,15 @@ describe.each(Object.keys(EXPECTED))('real OCR on %s', (name) => {
     const byId = Object.fromEntries(r.extraction.checks.map((c) => [c.id, c]));
     expect(byId['grams-sum'].pass).toBe(true);
     expect(byId['time-sum'].pass).toBe(true);
+  });
+
+  it('marks columns not shown as absent and slot-derived totals as amber', () => {
+    for (const k of EXPECTED_ABSENT[name] ?? []) {
+      expect(r.extraction.fields[k], k).toMatchObject({ value: null, absent: true, missing: false });
+    }
+    const derived = Object.keys(r.extraction.fields).filter((k) => r.extraction.fields[k].derived);
+    expect(derived.sort()).toEqual([...(EXPECTED_DERIVED[name] ?? [])].sort());
+    for (const k of derived) expect(r.extraction.fields[k].confidence, k).toBe('medium');
   });
 
   it('never exposes meters or the slicer cost (REQ-005, REQ-008)', () => {
