@@ -85,7 +85,13 @@ function solveTimes(parsed, nVar) {
     const m = new Map();
     for (const r of raws) {
       const p = parseTime(r);
-      if (p.valid) m.set(p.normalized, { seconds: p.seconds, votes: (m.get(p.normalized)?.votes || 0) + 1 });
+      // An ambiguous reading ("1Th20m": 1h20m or 11h20m) splits its one vote across its
+      // readings, so on its own it never reaches 'high'; other variants or the plate sum decide.
+      const opts = p.valid ? [p] : p.ambiguous ? p.candidates : [];
+      for (const o of opts) {
+        const prev = m.get(o.normalized);
+        m.set(o.normalized, { seconds: o.seconds, votes: (prev?.votes || 0) + 1 / opts.length, clean: Boolean(prev?.clean || p.valid) });
+      }
     }
     return m;
   };
@@ -97,31 +103,38 @@ function solveTimes(parsed, nVar) {
   // total within D-007 tolerance (1 min per plate) — same idea as the grams row solve.
   const maps = [...plateMaps, totalMap];
   const lists = capCandidates(maps.map((m) => (m.size ? [...m.keys()] : [null])), (i, k) => (k === null ? 0 : maps[i].get(k).votes));
+  const sumCloses = (combo) => {
+    if (!plateNums.length || combo.some((k) => k === null)) return false;
+    const sum = combo.slice(0, -1).reduce((a, k, i) => a + maps[i].get(k).seconds, 0);
+    return Math.abs(sum - maps[maps.length - 1].get(combo[combo.length - 1]).seconds) <= TIME_TOL_S * plateNums.length;
+  };
   let best = null;
   for (const combo of cartesian(lists)) {
     const votes = combo.reduce((s, k, i) => s + (k === null ? 0 : maps[i].get(k).votes), 0);
-    let ok = false;
-    if (plateNums.length && combo.every((k) => k !== null)) {
-      const sum = combo.slice(0, -1).reduce((a, k, i) => a + maps[i].get(k).seconds, 0);
-      ok = Math.abs(sum - maps[maps.length - 1].get(combo[combo.length - 1]).seconds) <= TIME_TOL_S * plateNums.length;
-    }
+    const ok = sumCloses(combo);
     const score = (ok ? 1000 : 0) + votes;
     if (!best || score > best.score) best = { combo, ok, score };
   }
-  const conf = (k, m) => {
+  // A key that only ambiguous readings back is kept (amber) only when the plate sum picks it out:
+  // if another reading in the same cell also closes the sum, the cell stays blank.
+  const unique = (i) => lists[i].every((k) => k === best.combo[i] || !sumCloses(best.combo.map((x, j) => (j === i ? k : x))));
+  const conf = (k, m, i) => {
     if (k === null) return 'low';
     const support = m.get(k).votes / nVar;
+    if (!m.get(k).clean) return best.ok && unique(i) ? 'medium' : 'low';
     if (best.ok) return support >= 0.5 ? 'high' : 'medium';
     return support >= 0.5 ? 'medium' : 'low'; // stricter than OCR_SPEC §6: a lone unchecked reading is blanked
   };
-  const mk = (k, m) => {
-    const c = conf(k, m);
-    const why = best.ok ? 'plate times add up to the total' : 'plate times could not be checked against the total';
+  const mk = (k, m, i) => {
+    const c = conf(k, m, i);
+    const why = k !== null && !m.get(k).clean
+      ? (c === 'low' ? 'unclear reading (OCR glyph could be a digit or junk)' : 'unclear reading: the plate sum picks this one')
+      : best.ok ? 'plate times add up to the total' : 'plate times could not be checked against the total';
     const seconds = k === null ? null : m.get(k).seconds;
     return { ...field(k, c, k === null ? 'not read' : why), hours: c === 'low' ? null : seconds / 3600, seconds: c === 'low' ? null : seconds };
   };
-  const plates = plateNums.map((n, i) => ({ plate: n, time: mk(best.combo[i], plateMaps[i]) }));
-  const totalTime = mk(best.combo[best.combo.length - 1], totalMap);
+  const plates = plateNums.map((n, i) => ({ plate: n, time: mk(best.combo[i], plateMaps[i], i) }));
+  const totalTime = mk(best.combo[best.combo.length - 1], totalMap, maps.length - 1);
   return { plates, totalTime, sumOk: best.ok };
 }
 

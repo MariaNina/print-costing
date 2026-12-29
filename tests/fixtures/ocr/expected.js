@@ -24,6 +24,16 @@ export const EXPECTED = {
     'total.Model': 397.62, 'total.Support': 1.11,
     'plate1.time': '4h49m', 'plate2.time': '2h47m', 'plate3.time': '3h30m', 'plate4.time': '1h20m', 'time.total': '12h27m',
   },
+  // Nine slots, small text, tightly packed columns ("140.34 m 0.00 m"), a plate time with seconds
+  // and no hours (44m34s) and a "Total cost: 12.33" line. Owner's phone screenshot, original
+  // 398×644. Plates add up to 19h30m34s, within tolerance of the 19h30m total.
+  'sample-05.png': {
+    'slot1.Total': 419.16, 'slot2.Total': 209.02, 'slot3.Total': 2.21, 'slot4.Total': 25.51, 'slot5.Total': 2.10,
+    'slot6.Total': 2.09, 'slot7.Total': 2.10, 'slot8.Total': 1.79, 'slot9.Total': 2.25, 'total.Total': 666.24,
+    'total.Model': 653.75, 'total.Support': 1.17, 'total.Purged': 3.71, 'total.Tower': 7.61,
+    'plate1.time': '5h47m', 'plate2.time': '4h7m', 'plate3.time': '44m34s', 'plate4.time': '2h31m',
+    'plate5.time': '2h31m', 'plate6.time': '2h31m', 'plate7.time': '1h19m', 'time.total': '19h30m',
+  },
 };
 
 /** Columns a sample does not show: the field is blank with `absent: true`, never red. */
@@ -31,5 +41,5 @@ export const EXPECTED_ABSENT = { 'sample-04.png': ['total.Purged', 'total.Tower'
 /** Fields derived from the slots because the screenshot has no Total row (amber, `derived: true`). */
 export const EXPECTED_DERIVED = { 'sample-04.png': ['total.Total', 'total.Model', 'total.Support'] };
 
-export const EXPECTED_SLOTS = { 'sample-01.png': [1, 2], 'sample-02.png': [1, 3], 'sample-03.png': [1, 2], 'sample-04.png': [1] };
-export const EXPECTED_PLATES = { 'sample-01.png': [1, 2], 'sample-02.png': [1, 2, 3], 'sample-03.png': [1, 2], 'sample-04.png': [1, 2, 3, 4] };
+export const EXPECTED_SLOTS = { 'sample-01.png': [1, 2], 'sample-02.png': [1, 3], 'sample-03.png': [1, 2], 'sample-04.png': [1], 'sample-05.png': [1, 2, 3, 4, 5, 6, 7, 8, 9] };
+export const EXPECTED_PLATES = { 'sample-01.png': [1, 2], 'sample-02.png': [1, 2, 3], 'sample-03.png': [1, 2], 'sample-04.png': [1, 2, 3, 4], 'sample-05.png': [1, 2, 3, 4, 5, 6, 7] };

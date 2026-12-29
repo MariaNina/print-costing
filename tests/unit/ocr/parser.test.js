@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { parseText, gramCandidates } from '../../../src/ocr/parser.js';
+import { parseText, gramCandidates, fixSlotNumbers } from '../../../src/ocr/parser.js';
 import { extractFromTexts, capCandidates, MAX_COMBOS } from '../../../src/ocr/extract.js';
 import { EXPECTED } from '../../fixtures/ocr/expected.js';
 
@@ -45,7 +45,7 @@ describe('parseText', () => {
 });
 
 describe('extractFromTexts on recorded OCR text of the 3 samples', () => {
-  it.each(['01', '02', '03', '04'])('sample-%s: every expected value', (n) => {
+  it.each(['01', '02', '03', '04', '05'])('sample-%s: every expected value', (n) => {
     const r = extractFromTexts(texts(n));
     for (const [k, exp] of Object.entries(EXPECTED[`sample-${n}.png`])) expect(same(r.fields[k]?.value ?? null, exp), k).toBe(true);
     expect(r.status).toBe('ok');
@@ -236,5 +236,63 @@ describe('tables without a Total row or with missing columns', () => {
     expect(r.totalGrams).toMatchObject({ value: 30, confidence: 'high' });
     expect(r.totalGrams.derived).toBeUndefined();
     expect(['support', 'purged', 'tower'].every((k) => r.breakdown[k].absent)).toBe(true);
+  });
+});
+
+describe('slot numbers lost or misread behind the swatch (sample-05)', () => {
+  const nums = (arr) => fixSlotNumbers(arr.map((slot) => ({ slot }))).map((r) => r.slot);
+  it.each([
+    [[1, 2, 3, 4, 5, null, 7, 3, 9], [1, 2, 3, 4, 5, 6, 7, 8, 9]], // sample-05 up3: "[J" and "m3" for 6 and 8
+    [[1, 2, 3, 4, null, null, 7, 8, 9], [1, 2, 3, 4, 5, 6, 7, 8, 9]], // "HS", "[I"
+    [[null, 2, 3], [1, 2, 3]],
+    [[1, 3], [1, 3]], // sample-02: a real gap is kept
+    [[1, null, 4], [1, null, 4]], // 2 or 3: not forced, left unread
+    [[null, 3], [null, 3]], // 1 or 2
+    [[1, 2, null], [1, 2, null]], // the last row is not forced
+    [[2, 1], [2, null]], // the 2nd row cannot be slot 1: that number casts no vote
+    [[3, 2], [3, 2]], // two equally long chains: nothing changed
+  ])('%j → %j', (inp, exp) => expect(nums(inp)).toEqual(exp));
+
+  it('parseText applies it to the meters rows of one variant', () => {
+    const t = `Filament Model Support Purged Tower Total
+m1 046m 000m 016m 007m 070m
+148g 000g 052g 022g 221g
+LI) 046m 000m 012m 007m 066m
+148g 000g 040g 022g 209g
+m3 046m 000m 004m 006m 056m
+148g 000g 013g 018g 179g`;
+    expect(parseText(t).rows.map((r) => r.slot)).toEqual([1, 2, 3]);
+  });
+
+  it('sample-05 recorded text: 9 slots, 7 plates incl. 44m34s, Total cost ignored, all high', () => {
+    const r = extractFromTexts(texts('05'));
+    expect(r.slots.map((s) => s.slot)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(r.fields['plate3.time']).toMatchObject({ value: '44m34s', seconds: 44 * 60 + 34 });
+    expect(Object.values(r.fields).some((f) => f.value === 12.33)).toBe(false);
+    expect(Object.entries(r.fields).filter(([, f]) => f.confidence !== 'high').map(([k]) => k)).toEqual([]);
+    expect(r.checks.every((c) => c.pass !== false)).toBe(true);
+  });
+});
+
+describe('ambiguous time readings in the solve ("1Th20m": 1h20m or 11h20m)', () => {
+  const T = (p4, total = '12h27m') => `Time Estimation\nPlate 1 4h49m\nPlate 2 2h47m\nPlate 3 3h30m\nPlate 4 ${p4}\nTotal ${total}`;
+  it('other variants read it cleanly → their value, high (sample-04 at 3×)', () => {
+    const r = extractFromTexts([T('1h20m'), T('1Th20m'), T('1h20m')]);
+    expect(r.fields['plate4.time']).toMatchObject({ value: '1h20m', confidence: 'high' });
+  });
+  it('only the ambiguous reading, plate sum picks one → that value, amber (never high)', () => {
+    const r = extractFromTexts([T('1Th20m')]);
+    expect(r.fields['plate4.time']).toMatchObject({ value: '1h20m', confidence: 'medium', seconds: 4800 });
+    expect(r.fields['plate4.time'].why).toMatch(/unclear/);
+  });
+  it('only the ambiguous reading, plate sum does not decide → blank (red)', () => {
+    const r = extractFromTexts([T('1Th20m', '20h0m')]);
+    expect(r.fields['plate4.time']).toMatchObject({ value: null, confidence: 'low', missing: true });
+  });
+  it('both readings close the sum (wide tolerance) → blank, not a guess', () => {
+    // 1h2m vs 1h21m with 30 plates of 0m: tolerance 30 min covers both.
+    const plates = Array.from({ length: 29 }, (_, i) => `Plate ${i + 2} 0m`).join('\n');
+    const r = extractFromTexts([`Time Estimation\nPlate 1 1h2Tm\n${plates}\nTotal 1h10m`]);
+    expect(r.fields['plate1.time']).toMatchObject({ value: null, confidence: 'low' });
   });
 });
