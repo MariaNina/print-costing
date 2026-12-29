@@ -31,6 +31,13 @@ _Last updated: 2026-12-29 12:24 (UTC+08)_
 ## Change Log
 <!-- Newest first. One entry per change set / commit / push. -->
 
+### 2026-12-29 23:20 — OCR: Template A original screenshot as a fixture (Gary, SCR-002 follow-up)
+- **Commit:** branch `fix/ocr-model-only` · pushed: yes · PR: https://github.com/MariaNina/print-costing/pull/14 (open, not merged)
+- **Context:** the owner uses two slicer templates: A = Filament | Model | Support | Total, one slot, no Total row, "Total cost:" line (sample-04); B = Model-only, same-line cells (sample-06). The old sample-04 fixture was cropped and upscaled 2× from an app screenshot; the owner's original 351×237 slicer screenshot is now available.
+- **Result:** no parser change needed. Real OCR (Node, all 3 variants and early exit) on the original reads slot 1 398.73 (high), Total 398.73 / Model 397.62 / Support 1.11 (derived from the single slot, amber), Purged/Tower absent, plates 4h49m, 2h47m, 3h30m, 1h20m, total 12h27m (high); "Total cost: 7.97" and meters never fields.
+- **Tests:** fixture `tests/fixtures/ocr/sample-04-original.png` (old `sample-04.png` kept); `expected.js` entries (values, absent, derived, slots, plates) so `ocr-samples.test.js` runs the real-OCR suite on it; `quote-flow.spec.js` sample-04 Browse test now runs on both files.
+- **Notes:** lint 0; Vitest 678 passed / 0 failed / 0 skipped (42 files); Playwright Chromium 86 tests: 85 passed, 1 failed once under full parallel load (`sw-kill-switch.spec.js:98`, unrelated to OCR) and passed 4/4 on re-run (`--repeat-each=2`); run against `npm run build` + `vite preview --port 4301 --strictPort` (PW_CHROMIUM_PATH=/opt/pw-browsers/chromium-1243); server stopped. The `msedge` project needs Edge (not installed here).
+
 ### 2026-12-29 23:10 — v0.1.2: OCR for Model-only tables with same-line cells; update prompt for old versions (Gary SCR-002 follow-up, Eren OPS)
 - **Commit:** branch `fix/ocr-model-only` · pushed: yes · PR: see below (open, not merged)
 - **Problem 1 (owner report, sample-06):** a table whose header is only "Filament | Model" and whose cells hold meters AND grams on one line (`32.74 m   99.21 g`). v0.1.0 left slot grams and Total blank and showed Model/Support/Purged/Tower amber. v0.1.1 on the original screenshot (all 3 variants, no early exit): slot 1 and Total grams blank (red), Model/Support/Purged/Tower blank (not absent), note "Table header not found"; all plate times and 5h13m read high.
