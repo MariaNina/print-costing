@@ -165,10 +165,20 @@ export const UNREADABLE_MESSAGE = "Couldn't read this screenshot. Type the value
 export function extractFromTexts(texts) {
   const parsed = texts.map(parseText);
   const nVar = Math.max(1, parsed.length);
-  const header = parsed.map((p) => p.columns).find((c) => c && c.length);
-  const columns = header || COLS_KNOWN;
+  // The header with the most columns wins (one variant may drop a column name; first on a tie).
+  const header = parsed.map((p) => p.columns).filter((c) => c && c.length)
+    .reduce((best, c) => (!best || c.length > best.length ? c : best), null);
+  // Single-column table ("Filament | Model", sample-06): the only column is also the Total
+  // column. Trusted only when it is named Total, or when every row was read with same-line cells
+  // ("32.74 m  99.21 g"): a multi-column screenshot whose right side was cropped off shows
+  // two-line cells (meters line, grams line), so its first column is never taken as the Total.
+  const sameLineSeen = parsed.some((p) => p.layout.sameLine > 0);
+  const twoLineSeen = parsed.some((p) => p.layout.twoLine > 0);
+  const singleCol = Boolean(header && header.length === 1 && (header[0] === 'Total' || (sameLineSeen && !twoLineSeen)));
+  const aliasCol = singleCol && header[0] !== 'Total' ? header[0] : null; // e.g. 'Model' = 'Total'
+  const columns = singleCol ? ['Total'] : header || COLS_KNOWN;
   // Without a Total column at the end (e.g. right side cropped) no gram value can be trusted.
-  const gramsUsable = columns.length >= 2 && columns[columns.length - 1] === 'Total';
+  const gramsUsable = columns[columns.length - 1] === 'Total' && (columns.length >= 2 || singleCol);
   const nCols = columns.length;
 
   const groups = new Map();
@@ -238,17 +248,29 @@ export function extractFromTexts(texts) {
   const slots = [];
   let totalRow = null;
   const keys = [...groups.keys()].sort((a, b) => (a === 'total') - (b === 'total') || groups.get(a).slot - groups.get(b).slot);
-  for (const key of keys) {
+  // Single column: a row has nothing to add up, so the check is the column instead — the slots
+  // solved together with the Total row (slot1 + slot2 + … = Total), same scoring as solveRow.
+  let colSol = null;
+  if (singleCol && keys.length) {
+    colSol = solveRow(keys.map((k) => groups.get(k).cells[0]));
+    if (!groups.has('total')) colSol.ok = false; // no Total row: nothing confirms the slots
+    rowChecks.push({ id: 'column-Total', pass: groups.has('total') && colSol.combo.every((v) => v !== null) ? colSol.ok : null, message: 'Total: slots add up to the Total row' });
+  }
+  for (const [ki, key] of keys.entries()) {
     const g = groups.get(key);
-    const sol = solveRow(g.cells);
+    const sol = colSol ? { combo: [colSol.combo[ki]], ok: colSol.ok } : solveRow(g.cells);
+    const okWhy = colSol ? 'slots add up to the Total row' : 'row sum closes';
+    const badWhy = colSol ? 'slots could not be checked against the Total row' : 'row sum does not close';
     const row = {};
     columns.forEach((c, i) => {
       const v = sol.combo[i];
       const support = v === null ? 0 : g.cells[i].get(v) / nVar;
-      row[c] = field(v, gramConfidence(v, sol.ok, support), v === null ? 'not read' : sol.ok ? 'row sum closes' : 'row sum does not close');
+      row[c] = field(v, gramConfidence(v, sol.ok, support), v === null ? 'not read' : sol.ok ? okWhy : badWhy);
       fields[`${key}.${c}`] = row[c];
     });
-    rowChecks.push({ id: `row-${key}`, pass: sol.combo.every((v) => v !== null) ? sol.ok : null, message: `${key === 'total' ? 'Total row' : `Slot ${g.slot}`}: ${columns.slice(0, -1).join(' + ')} = Total` });
+    if (aliasCol) { row[aliasCol] = row.Total; fields[`${key}.${aliasCol}`] = row.Total; }
+    if (!row.Total) { row.Total = blankField('no Total column in the screenshot'); fields[`${key}.Total`] = row.Total; }
+    if (!colSol) rowChecks.push({ id: `row-${key}`, pass: sol.combo.every((v) => v !== null) ? sol.ok : null, message: `${key === 'total' ? 'Total row' : `Slot ${g.slot}`}: ${columns.slice(0, -1).join(' + ')} = Total` });
     if (g.kind === 'total') totalRow = row;
     else slots.push({ slot: g.slot, grams: row.Total || blankField() });
   }
@@ -270,10 +292,13 @@ export function extractFromTexts(texts) {
   if (derived) notes.push('No Total row in the screenshot: totals are the slot sums.');
   const totalGrams = totalRow?.Total || (derived ? derive('Total') : blankField());
   fields['total.Total'] = totalGrams;
-  const pick = (c) => (totalRow && totalRow[c]) || (header && !header.includes(c)
+  // A column is "absent" only when the header is whole (ends with Total, or a trusted single
+  // column); a header cut off on the right says nothing about the columns past the cut.
+  const pick = (c) => (totalRow && totalRow[c]) || (header && gramsUsable && !header.includes(c)
     ? { ...field(null, 'high', 'column not shown in this screenshot'), absent: true }
     : derived ? derive(c) : blankField());
   const breakdown = { model: pick('Model'), support: pick('Support'), purged: pick('Purged'), tower: pick('Tower') };
+  if (aliasCol && !totalRow && derived) breakdown[aliasCol.toLowerCase()] = totalGrams; // same column
   ['Model', 'Support', 'Purged', 'Tower'].forEach((c) => { fields[`total.${c}`] = breakdown[c.toLowerCase()]; });
 
   // Column check (slots vs Total row) only lowers trust: a failing column turns 'high' → 'medium'.

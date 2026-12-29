@@ -156,6 +156,84 @@ test.describe('site update (DEF-002, TC-141, SEC-13)', () => {
   });
 });
 
+// A user on an old version (v0.1.0 → v0.1.1 report): build A is open, build B is deployed while
+// the app is closed or in the background, the user loads the app once. The server sends what
+// GitHub Pages sends (Cache-Control: max-age=600 on everything, sw.js included).
+test.describe('site update reaches a user on an old version within one load', () => {
+  let dir; let server; let site;
+  test.beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'pc-update-old-'));
+    cpSync(`${root}dist`, join(dir, 'print-costing'), { recursive: true });
+    const handler = createHandler(join(dir, 'print-costing'), { logLine: () => {} });
+    server = http.createServer((req, res) => {
+      const writeHead = res.writeHead.bind(res);
+      res.writeHead = (code, headers = {}) => writeHead(code, { ...headers, 'Cache-Control': 'max-age=600' });
+      handler(req, res);
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    site = `http://localhost:${server.address().port}/print-costing/`;
+  });
+  test.afterEach(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** Build B: new precache version and an index.html that says "build B" (new revision). */
+  const deployBuildB = () => {
+    const base = join(dir, 'print-costing');
+    const index = readFileSync(join(base, 'index.html'), 'utf8');
+    writeFileSync(join(base, 'index.html'), index.replace('<head>', '<head><meta name="pc-build" content="B">'));
+    const sw = readFileSync(join(base, 'sw.js'), 'utf8');
+    const m = JSON.parse(/const MANIFEST = (\{.*?\});\n/s.exec(sw)[1]);
+    m.version = 'b0b0b0b0b0b0';
+    for (const e of m.entries) if (e.url === 'index.html') e.revision = 'build-b';
+    writeFileSync(join(base, 'sw.js'), sw.replace(/const MANIFEST = \{.*?\};\n/s, `const MANIFEST = ${JSON.stringify(m)};\n`));
+  };
+  const buildMarker = (page) => page.evaluate(() => document.querySelector('meta[name="pc-build"]')?.content ?? 'A');
+
+  test('build B deployed while build A is cached: one reload shows the prompt, Reload gives build B', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto(site);
+    await swReady(page);
+    expect(await buildMarker(page)).toBe('A');
+    deployBuildB();
+    await page.reload(); // no reg.update() from the test: the app must look for the update itself
+    expect(await buildMarker(page)).toBe('A'); // still the cached build until the user says Reload
+    const toastEl = page.getByTestId('update-toast');
+    await expect(toastEl).toBeVisible({ timeout: 30_000 });
+    await Promise.all([page.waitForEvent('load'), toastEl.getByRole('button', { name: 'Reload' }).click()]);
+    await expect(page.locator('#main h1')).toHaveText('New quote');
+    expect(await buildMarker(page)).toBe('B');
+  });
+
+  test('build B deployed while the page stays open: coming back to the tab shows the prompt', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto(site);
+    await swReady(page);
+    deployBuildB();
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(page.getByTestId('update-toast')).toBeVisible({ timeout: 30_000 });
+  });
+
+  test('a worker already waiting when the page opens (user pressed Later before) is offered at once', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto(site);
+    await swReady(page);
+    deployBuildB();
+    await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+    const toastEl = page.getByTestId('update-toast');
+    await expect(toastEl).toBeVisible({ timeout: 30_000 });
+    await toastEl.getByRole('button', { name: 'Later' }).click();
+    await page.reload();
+    await expect(page.getByTestId('update-toast')).toBeVisible({ timeout: 10_000 });
+    expect(await buildMarker(page)).toBe('A');
+  });
+});
+
 test.describe('start-up checks (DEF-003, DEF-008, TC-139, TC-140)', () => {
   test('CSP meta is the first element of <head>', async ({ page }) => {
     await page.goto('./');

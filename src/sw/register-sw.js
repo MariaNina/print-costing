@@ -8,6 +8,10 @@
 // app's worker is unregistered, its caches are deleted and the page reloads once from the network.
 
 export const CACHE_PREFIX = 'print-costing-precache-';
+/** An open, visible tab looks for a new version this often (ms). */
+export const UPDATE_CHECK_MS = 60 * 60 * 1000;
+/** A prompt closed by another popup (not answered) is shown again after this long (ms). */
+export const REOFFER_MS = 15 * 1000;
 const RELOADED_KEY = 'pc-sw-killed-reload';
 
 /**
@@ -67,6 +71,11 @@ export async function registerServiceWorker({
   cacheStorage = globalThis.caches,
   session = globalThis.sessionStorage,
   origin = globalThis.location?.origin,
+  win = globalThis.window,
+  setTimer = globalThis.setTimeout?.bind(globalThis),
+  setRepeat = globalThis.setInterval?.bind(globalThis),
+  checkEveryMs = UPDATE_CHECK_MS,
+  reofferMs = REOFFER_MS,
 }) {
   if (!enabled) return null;
   const sw = nav?.serviceWorker;
@@ -94,7 +103,9 @@ export async function registerServiceWorker({
 
   let reg;
   try {
-    reg = await sw.register(`${base}sw.js`, { scope: base });
+    // updateViaCache 'none': update checks never use the HTTP cache (GitHub Pages sends
+    // max-age=600), for sw.js and anything it might import. Same as the default for sw.js itself.
+    reg = await sw.register(`${base}sw.js`, { scope: base, updateViaCache: 'none' });
   } catch (e) {
     log.warn('offline', 'Offline mode could not be set up', { error: String(e?.message ?? e) });
     return null;
@@ -137,7 +148,10 @@ export async function registerServiceWorker({
       declined = true;
       log.info('update', 'Update postponed: it is used the next time the app is opened');
     } else {
-      prompted = null; // the toast was closed by something else: ask again on the next check
+      // The toast was closed by something else (another popup took its place): ask again soon,
+      // and on the next check, so the prompt is never lost for the rest of the visit.
+      prompted = null;
+      setTimer?.(() => { if (reg.waiting && sw.controller && !accepted && !declined) offerUpdate(reg.waiting); }, reofferMs);
     }
   };
 
@@ -162,18 +176,35 @@ export async function registerServiceWorker({
   if (reg.waiting && sw.controller) offerUpdate(reg.waiting);
   if (reg.active && hadController) logReady();
 
-  // Look for a new version whenever the app comes back to the foreground.
-  doc?.addEventListener?.('visibilitychange', async () => {
-    if (doc.visibilityState !== 'visible') return;
+  // Look for a new version ourselves instead of relying on the browser's own check after a
+  // navigation, which does not run for a tab kept in memory or restored from the back/forward
+  // cache: on every load, whenever the app comes back to the foreground or online, and every
+  // hour while it stays open. A worker that finished installing is offered by the statechange
+  // listener above; one that is already waiting is offered here.
+  let checking = false;
+  const checkForUpdate = async (why) => {
+    if (checking || accepted) return;
+    checking = true;
     try {
       await reg.update();
-      if (reg.waiting && sw.controller && !accepted && !declined) {
+      if (reg.waiting && sw.controller && !declined) {
         offerUpdate(reg.waiting);
-      } else if (!reg.installing && !reg.waiting) log.debug('update', 'No update available');
+      } else if (!reg.installing && !reg.waiting) log.debug('update', `No update available (${why})`);
     } catch {
       log.debug('update', 'Update check failed (offline?)');
+    } finally {
+      checking = false;
     }
+  };
+  if (reg.active) checkForUpdate('load'); // first visit: nothing to update yet
+  doc?.addEventListener?.('visibilitychange', () => {
+    if (doc.visibilityState === 'visible') checkForUpdate('back in view');
   });
+  win?.addEventListener?.('pageshow', (e) => { if (e?.persisted) checkForUpdate('restored'); });
+  win?.addEventListener?.('online', () => checkForUpdate('online'));
+  if (checkEveryMs > 0) {
+    setRepeat?.(() => { if (!doc || doc.visibilityState === 'visible') checkForUpdate('hourly'); }, checkEveryMs);
+  }
 
   return reg;
 }
