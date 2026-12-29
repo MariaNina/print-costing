@@ -21,7 +21,9 @@ function setup({ controller = true, waiting = null, installing = null, active = 
   const timers = [];
   const setTimer = vi.fn((fn, ms) => timers.push({ fn, ms }));
   const setRepeat = vi.fn((fn, ms) => timers.push({ fn, ms, repeat: true }));
-  return { reg, sw, doc, log, entries, reload, win, timers, setTimer, setRepeat, nav: { serviceWorker: sw } };
+  const clock = { t: 1_000_000 };
+  const now = () => clock.t;
+  return { reg, sw, doc, log, entries, reload, win, timers, setTimer, setRepeat, clock, now, nav: { serviceWorker: sw } };
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -102,6 +104,8 @@ describe('registerServiceWorker (DEF-002, SEC-13)', () => {
   it('logs "No update available" at DEBUG and warns when registration fails or SW is missing', async () => {
     const s = setup();
     await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate: async () => false });
+    await flush();
+    s.clock.t += 10 * 60 * 1000;
     s.doc.emit('visibilitychange');
     await flush();
     expect(s.entries).toContain('debug update No update available (back in view)');
@@ -116,21 +120,26 @@ describe('registerServiceWorker (DEF-002, SEC-13)', () => {
 });
 
 describe('registerServiceWorker: update checks reach users on an old version', () => {
-  it('checks for an update on load (page already controlled), not on the first visit', async () => {
+  it('checks on load only when no worker controls the page (hard reload), not on the first visit', async () => {
+    const hard = setup({ controller: false });
+    await registerServiceWorker({ ...hard, base: '/p/', enabled: true, promptUpdate: async () => false });
+    expect(hard.reg.update).toHaveBeenCalledTimes(1);
+    // A controlled load is left to the browser's own navigation check: a second update job at the
+    // same moment races it (a skipWaiting worker could stay waiting, sw-kill-switch.spec.js).
     const s = setup();
     await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate: async () => false });
-    expect(s.reg.update).toHaveBeenCalledTimes(1);
+    expect(s.reg.update).not.toHaveBeenCalled();
     const f = setup({ controller: false, active: null, installing: new FakeWorker('installing') });
     await registerServiceWorker({ ...f, base: '/p/', enabled: true, promptUpdate: async () => false });
     expect(f.reg.update).not.toHaveBeenCalled();
   });
 
-  it('the load check finds a new build: prompt once it is installed', async () => {
+  it("the browser's load check finds a new build: prompt once it is installed", async () => {
     const s = setup();
     const next = new FakeWorker('installing');
-    s.reg.update = vi.fn(async () => { s.reg.installing = next; s.reg.emit('updatefound'); });
     const promptUpdate = vi.fn(async () => true);
     await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate });
+    s.reg.installing = next; s.reg.emit('updatefound');
     await flush();
     s.reg.installing = null; s.reg.waiting = next;
     next.set('installed');
@@ -152,11 +161,14 @@ describe('registerServiceWorker: update checks reach users on an old version', (
     const s = setup();
     await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate: async () => false });
     await flush();
+    s.clock.t += 10 * 60 * 1000;
     s.win.emit('pageshow', { persisted: false });
     await flush();
-    expect(s.reg.update).toHaveBeenCalledTimes(1);
+    expect(s.reg.update).toHaveBeenCalledTimes(0);
+    s.clock.t += 10 * 60 * 1000;
     s.win.emit('pageshow', { persisted: true });
     await flush();
+    s.clock.t += 10 * 60 * 1000;
     s.win.emit('online');
     await flush();
     const hourly = s.timers.find((t) => t.repeat);
@@ -166,7 +178,56 @@ describe('registerServiceWorker: update checks reach users on an old version', (
     s.doc.visibilityState = 'hidden';
     hourly.fn(); // hidden tab: no check
     await flush();
-    expect(s.reg.update).toHaveBeenCalledTimes(4);
+    expect(s.reg.update).toHaveBeenCalledTimes(3);
+  });
+
+  it('view/online/restore checks keep a 10 min gap; hourly checks do not wait', async () => {
+    const s = setup();
+    await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate: async () => false });
+    await flush();
+    for (let i = 0; i < 5; i++) { s.doc.emit('visibilitychange'); s.win.emit('online'); s.win.emit('pageshow', { persisted: true }); await flush(); }
+    expect(s.reg.update).not.toHaveBeenCalled(); // the browser just checked on load: no fetch
+    s.clock.t += 9 * 60 * 1000 + 59_999;
+    s.doc.emit('visibilitychange'); await flush();
+    expect(s.reg.update).not.toHaveBeenCalled();
+    s.clock.t += 1;
+    s.doc.emit('visibilitychange'); await flush();
+    s.doc.emit('visibilitychange'); await flush();
+    expect(s.reg.update).toHaveBeenCalledTimes(1);
+    s.timers.find((t) => t.repeat).fn(); await flush(); // hourly runs regardless of the gap
+    expect(s.reg.update).toHaveBeenCalledTimes(2);
+    s.doc.emit('visibilitychange'); await flush(); // ...and counts as the latest check
+    expect(s.reg.update).toHaveBeenCalledTimes(2);
+    const hard = setup({ controller: false }); // hard reload: our load check runs and starts the gap
+    await registerServiceWorker({ ...hard, base: '/p/', enabled: true, promptUpdate: async () => false });
+    await flush();
+    hard.doc.emit('visibilitychange'); await flush();
+    expect(hard.reg.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failing install is not retried on every tab switch (each retry would refetch the precache)', async () => {
+    const s = setup();
+    s.reg.update = vi.fn(async () => { const w = new FakeWorker('installing'); s.reg.installing = w; s.reg.emit('updatefound'); s.reg.installing = null; w.set('redundant'); });
+    await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate: async () => false });
+    await flush();
+    for (let i = 0; i < 40; i++) { s.clock.t += 30_000; s.doc.emit('visibilitychange'); await flush(); } // 20 min of tab switching
+    expect(s.reg.update).toHaveBeenCalledTimes(2);
+    expect(s.entries.filter((e) => e.includes('could not be downloaded'))).toHaveLength(2);
+  });
+
+  it('re-offers after a closed prompt stop after 3 per worker', async () => {
+    const waiting = new FakeWorker('installed');
+    const s = setup({ waiting });
+    const promptUpdate = vi.fn(async () => null);
+    await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate });
+    await flush();
+    let fired = 0;
+    for (let i = 0; i < 10; i++) { const t = s.timers.find((x) => !x.repeat); if (!t) break; s.timers.splice(s.timers.indexOf(t), 1); t.fn(); fired++; await flush(); }
+    expect(fired).toBe(3); // no 4th timer: the prompt does not come back every 15 s forever
+    const calls = promptUpdate.mock.calls.length;
+    s.clock.t += 10 * 60 * 1000;
+    s.doc.emit('visibilitychange'); await flush();
+    expect(promptUpdate).toHaveBeenCalledTimes(calls + 1); // the next update check still offers it
   });
 
   it('a prompt replaced by another popup is shown again after a short delay', async () => {

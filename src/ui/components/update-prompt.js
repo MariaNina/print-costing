@@ -13,7 +13,8 @@ export const UPDATE_TEXT = Object.freeze({
 /**
  * Only one SweetAlert2 popup can show at a time and a new one replaces the old. Waits until no
  * other popup (a confirm dialog, a toast) is open, so the prompt neither closes one nor is
- * closed right away by it.
+ * closed right away by it. No time limit on purpose: a dialog left open for the whole visit just
+ * keeps the prompt pending, which is safe (nothing reloads); the next visit offers it again.
  */
 export async function waitForNoPopup({ isVisible = () => Boolean(Popup.isVisible?.()), pollMs = 1000, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   while (isVisible()) await wait(pollMs);

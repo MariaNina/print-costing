@@ -57,8 +57,12 @@ export function capCandidates(lists, votesOf, max = MAX_COMBOS) {
 
 function solveRow(cells) {
   // cells[i] = Map(value → votes). Prefer combos where components sum to the row Total.
+  // `closing[i]` = the set of values cell i takes across ALL closing combos: more than one means
+  // the arithmetic cannot pick the reading (e.g. a single slot and its Total row, which always
+  // agree with each other).
   const lists = capCandidates(cells.map((m) => (m.size ? [...m.keys()] : [null])), (i, v) => (v === null ? 0 : cells[i].get(v)));
   let best = null;
+  const closing = cells.map(() => new Set());
   for (const combo of cartesian(lists)) {
     const votes = combo.reduce((s, v, i) => s + (v === null ? 0 : cells[i].get(v)), 0);
     let ok = false;
@@ -66,11 +70,32 @@ function solveRow(cells) {
       const comp = combo.slice(0, -1).reduce((a, b) => a + Math.round(b * 100), 0);
       ok = Math.abs(comp - Math.round(combo[combo.length - 1] * 100)) <= Math.round(ROW_SUM_TOL_G * 100);
     }
+    if (ok) combo.forEach((v, i) => closing[i].add(v));
     const score = (ok ? 1000 : 0) + votes;
     if (!best || score > best.score) best = { combo, ok, score };
   }
-  return best;
+  return { ...best, ambiguous: closing.map((set) => set.size > 1) };
 }
+
+/**
+ * Grams per metre of 1.75 mm filament: PLA ≈ 2.98, PETG ≈ 3.05, ABS ≈ 2.50, ASA ≈ 2.57, nylon
+ * ≈ 2.74. Only same-line cells carry their meters next to the grams; a ratio outside this band
+ * (a dropped or doubled decimal: "99.219" read as 992.19 g for 32.74 m = 30 g/m) is never
+ * 'high'. Exotic filaments (metal-filled, 2.85 mm) fall outside too and are shown amber: safe.
+ */
+export const GRAMS_PER_M = { min: 2.4, max: 3.4 };
+const MIN_RATIO_METERS = 1; // under 1 m the 2-decimal rounding makes the ratio meaningless
+const metersValue = (tok) => {
+  const d = String(tok).replace(/[Oo]/g, '0').replace(/[Il|]/g, '1').replace(/[^0-9]/g, '');
+  return d.length >= 3 ? +(`${d.slice(0, -2)}.${d.slice(-2)}`) : null;
+};
+/** true / false when the grams-per-metre ratio is (im)plausible, null when it cannot be told. */
+function ratioPlausible(grams, meters) {
+  if (grams == null || meters == null || meters < MIN_RATIO_METERS) return null;
+  const r = grams / meters;
+  return r >= GRAMS_PER_M.min && r <= GRAMS_PER_M.max;
+}
+const topKey = (m) => [...m.entries()].reduce((b, e) => (!b || e[1] > b[1] ? e : b), null)?.[0] ?? null;
 
 function gramConfidence(v, ok, support) {
   if (v === null) return 'low';
@@ -194,7 +219,7 @@ export function extractFromTexts(texts) {
     m.set(v, (m.get(v) || 0) + (k === 0 ? 1 : 0.9));
   }));
   const groupFor = (key, kind, slot) => {
-    if (!groups.has(key)) groups.set(key, { kind, slot, cells: columns.map(() => new Map()) });
+    if (!groups.has(key)) groups.set(key, { kind, slot, cells: columns.map(() => new Map()), meters: columns.map(() => new Map()) });
     return groups.get(key);
   };
   const orphansByVariant = [];
@@ -210,6 +235,9 @@ export function extractFromTexts(texts) {
       const g = groupFor(row.kind === 'total' ? 'total' : `slot${row.slot}`, row.kind, row.slot);
       const cands = cellCandidates(row);
       if (cands) vote(g, cands);
+      if (cands && row.metersRaw?.length === nCols) {
+        row.metersRaw.forEach((t, i) => { const m = metersValue(t); if (m !== null) g.meters[i].set(m, (g.meters[i].get(m) || 0) + 1); });
+      }
     }
     orphansByVariant.push(orphans);
     slotsWithGrams.push(withGrams);
@@ -248,6 +276,16 @@ export function extractFromTexts(texts) {
   const slots = [];
   let totalRow = null;
   const keys = [...groups.keys()].sort((a, b) => (a === 'total') - (b === 'total') || groups.get(a).slot - groups.get(b).slot);
+  // Same-line cells: a gram reading whose grams-per-metre ratio is implausible is dropped when
+  // another reading of the same cell is plausible ("99.219" → 99.21, not 992.19, for 32.74 m).
+  const metersAt = (g, i) => topKey(g.meters[i]);
+  for (const g of groups.values()) {
+    g.cells = g.cells.map((m, i) => {
+      const verdict = [...m.keys()].map((v) => ratioPlausible(v, metersAt(g, i)));
+      return verdict.some((x) => x === true) ? new Map([...m].filter((_, k) => verdict[k] !== false)) : m;
+    });
+  }
+  const slotKeys = keys.filter((k) => k !== 'total');
   // Single column: a row has nothing to add up, so the check is the column instead — the slots
   // solved together with the Total row (slot1 + slot2 + … = Total), same scoring as solveRow.
   let colSol = null;
@@ -256,16 +294,30 @@ export function extractFromTexts(texts) {
     if (!groups.has('total')) colSol.ok = false; // no Total row: nothing confirms the slots
     rowChecks.push({ id: 'column-Total', pass: groups.has('total') && colSol.combo.every((v) => v !== null) ? colSol.ok : null, message: 'Total: slots add up to the Total row' });
   }
+  // A single slot and its Total row show the same number in the same font, so a misread repeats
+  // on both lines and "slot = Total" closes trivially. That is only trusted ('high') when the
+  // grams-per-metre ratio of both cells is plausible too; otherwise the column is amber at best.
+  const singleSlotUnconfirmed = colSol && slotKeys.length < 2 && !keys.every((k) => ratioPlausible(colSol.combo[keys.indexOf(k)], metersAt(groups.get(k), 0)) === true);
   for (const [ki, key] of keys.entries()) {
     const g = groups.get(key);
-    const sol = colSol ? { combo: [colSol.combo[ki]], ok: colSol.ok } : solveRow(g.cells);
+    const sol = colSol ? { combo: [colSol.combo[ki]], ok: colSol.ok, ambiguous: [colSol.ambiguous[ki]] } : solveRow(g.cells);
     const okWhy = colSol ? 'slots add up to the Total row' : 'row sum closes';
     const badWhy = colSol ? 'slots could not be checked against the Total row' : 'row sum does not close';
     const row = {};
     columns.forEach((c, i) => {
       const v = sol.combo[i];
       const support = v === null ? 0 : g.cells[i].get(v) / nVar;
-      row[c] = field(v, gramConfidence(v, sol.ok, support), v === null ? 'not read' : sol.ok ? okWhy : badWhy);
+      if (colSol && sol.ok && sol.ambiguous[i]) {
+        // Two readings both close the column (same rule as solveTimes' unique()): blank, never a guess.
+        row[c] = field(v, 'low', 'two readings both add up to the Total row');
+      } else {
+        row[c] = field(v, gramConfidence(v, sol.ok, support), v === null ? 'not read' : sol.ok ? okWhy : badWhy);
+        if (row[c].confidence === 'high' && ratioPlausible(v, metersAt(g, i)) === false) {
+          row[c].confidence = 'medium'; row[c].why = 'grams per metre out of range for filament';
+        } else if (row[c].confidence === 'high' && singleSlotUnconfirmed) {
+          row[c].confidence = 'medium'; row[c].why = 'one slot: only its Total row confirms it';
+        }
+      }
       fields[`${key}.${c}`] = row[c];
     });
     if (aliasCol) { row[aliasCol] = row.Total; fields[`${key}.${aliasCol}`] = row.Total; }

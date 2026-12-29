@@ -198,7 +198,7 @@ test.describe('site update reaches a user on an old version within one load', ()
     await swReady(page);
     expect(await buildMarker(page)).toBe('A');
     deployBuildB();
-    await page.reload(); // no reg.update() from the test: the app must look for the update itself
+    await page.reload(); // no reg.update() from the test: the browser's navigation check (sw.js never from the HTTP cache) finds it
     expect(await buildMarker(page)).toBe('A'); // still the cached build until the user says Reload
     const toastEl = page.getByTestId('update-toast');
     await expect(toastEl).toBeVisible({ timeout: 30_000 });

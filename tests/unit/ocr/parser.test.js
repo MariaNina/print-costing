@@ -336,10 +336,10 @@ describe('same-line cells ("X m  Y g") and single-column tables', () => {
     const p = parseText(MODEL_ONLY);
     expect(p.columns).toEqual(['Model']);
     expect(p.rows).toEqual([
-      { kind: 'slot', slot: 1, gramsRaw: ['99.21g'], sameLine: true },
-      { kind: 'slot', slot: 2, gramsRaw: ['47.78g'], sameLine: true },
-      { kind: 'slot', slot: 3, gramsRaw: ['24.26g'], sameLine: true },
-      { kind: 'total', slot: null, gramsRaw: ['171.25g'], sameLine: true },
+      { kind: 'slot', slot: 1, gramsRaw: ['99.21g'], metersRaw: ['32.74m'], sameLine: true },
+      { kind: 'slot', slot: 2, gramsRaw: ['47.78g'], metersRaw: ['15.76m'], sameLine: true },
+      { kind: 'slot', slot: 3, gramsRaw: ['24.26g'], metersRaw: ['8.01m'], sameLine: true },
+      { kind: 'total', slot: null, gramsRaw: ['171.25g'], metersRaw: ['56.51m'], sameLine: true },
     ]);
     expect(p.layout).toEqual({ sameLine: 4, twoLine: 0 });
     expect(p.sawTotalCost).toBe(true);
@@ -352,7 +352,7 @@ describe('same-line cells ("X m  Y g") and single-column tables', () => {
   });
   it('same-line cells across several columns', () => {
     const t = 'Filament Model Support Total\n1 10.00m 30.00g 1.00m 3.00g 11.00m 33.00g';
-    expect(parseText(t).rows).toEqual([{ kind: 'slot', slot: 1, gramsRaw: ['30.00g', '3.00g', '33.00g'], sameLine: true }]);
+    expect(parseText(t).rows).toEqual([{ kind: 'slot', slot: 1, gramsRaw: ['30.00g', '3.00g', '33.00g'], metersRaw: ['10.00m', '1.00m', '11.00m'], sameLine: true }]);
     expect(extractFromTexts([t, t]).fields['slot1.Total']).toMatchObject({ value: 33, confidence: 'high' });
   });
   it('a two-line meters line is never read as same-line cells', () => {
@@ -387,6 +387,38 @@ describe('same-line cells ("X m  Y g") and single-column tables', () => {
     expect(r.slots.map((s) => s.grams.value)).toEqual([99.21]);
     expect(r.totalGrams).toMatchObject({ value: 99.21, confidence: 'medium', derived: true });
     expect(r.breakdown.model).toMatchObject({ value: 99.21, confidence: 'medium' });
+  });
+  // Review PR #14: one slot + Total row agree trivially (same number, same font, same misread).
+  const ONE = (slot, total) => `Filament Model\n1  ${slot}\nTotal  ${total}\nTotal cost: 1.20\nTime Estimation\nPlate 1 1h29m\nTotal 1h29m`;
+  it('single slot: "99.219" on both lines in every variant is never 992.19 (grams per metre picks 99.21)', () => {
+    const t = ONE('32.74 m  99.219', '32.74 m  99.219');
+    const r = extractFromTexts([t, t, t]);
+    for (const k of ['slot1.Total', 'total.Total', 'total.Model']) {
+      expect(r.fields[k].value, k).not.toBe(992.19);
+      expect([null, 99.21], k).toContain(r.fields[k].value);
+    }
+  });
+  it('single slot: a value with an implausible grams-per-metre ratio is never high', () => {
+    const t = ONE('32.74 m  992.19 g', '32.74 m  992.19 g');
+    const r = extractFromTexts([t, t, t]);
+    for (const k of ['slot1.Total', 'total.Total']) expect(r.fields[k].confidence, k).not.toBe('high');
+  });
+  it('single slot without usable meters: both readings close the column → blank, not a guess', () => {
+    const t = ONE('0.50 m  99.219', '0.50 m  99.219'); // under 1 m: ratio not used
+    const r = extractFromTexts([t, t, t]);
+    for (const k of ['slot1.Total', 'total.Total']) expect(r.fields[k], k).toMatchObject({ value: null, confidence: 'low' });
+  });
+  it('single slot with a plausible ratio and a Total row stays high; no Total row → amber', () => {
+    const t = ONE('32.74 m  99.21 g', '32.74 m  99.21 g');
+    expect(extractFromTexts([t, t, t]).fields['total.Total']).toMatchObject({ value: 99.21, confidence: 'high' });
+    const thick = ONE('12.00 m  94.80 g', '12.00 m  94.80 g'); // 2.85 mm: 7.9 g/m, nothing confirms it
+    const r = extractFromTexts([thick, thick, thick]);
+    for (const k of ['slot1.Total', 'total.Total']) expect(r.fields[k], k).toMatchObject({ value: 94.8, confidence: 'medium' });
+  });
+  it('single slot whose meters are too short for a ratio: amber, since only the Total row confirms it', () => {
+    const t = ONE('0.50 m  1.49 g', '0.50 m  1.49 g');
+    const r = extractFromTexts([t, t, t]);
+    for (const k of ['slot1.Total', 'total.Total']) expect(r.fields[k], k).toMatchObject({ value: 1.49, confidence: 'medium' });
   });
   it('a lone "Filament Total" column is the Total column too', () => {
     const t = MODEL_ONLY.replace('Filament Model', 'Filament Total');

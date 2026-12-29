@@ -10,8 +10,18 @@
 export const CACHE_PREFIX = 'print-costing-precache-';
 /** An open, visible tab looks for a new version this often (ms). */
 export const UPDATE_CHECK_MS = 60 * 60 * 1000;
+/**
+ * Least time between two update checks started by the tab coming back into view, a bfcache
+ * restore or going online (ms). Each check is one small sw.js fetch, but when installs keep
+ * failing (storage quota on a phone, a half-deployed asset) each check downloads the whole
+ * precache again: without a gap every tab switch would cost megabytes of mobile data.
+ * The hourly check (and the load check of a page no worker controls) is not held back.
+ */
+export const MIN_CHECK_GAP_MS = 10 * 60 * 1000;
 /** A prompt closed by another popup (not answered) is shown again after this long (ms). */
 export const REOFFER_MS = 15 * 1000;
+/** At most this many automatic re-offers per waiting worker (the next update check still offers it). */
+export const MAX_REOFFERS = 3;
 const RELOADED_KEY = 'pc-sw-killed-reload';
 
 /**
@@ -76,6 +86,8 @@ export async function registerServiceWorker({
   setRepeat = globalThis.setInterval?.bind(globalThis),
   checkEveryMs = UPDATE_CHECK_MS,
   reofferMs = REOFFER_MS,
+  minCheckGapMs = MIN_CHECK_GAP_MS,
+  now = () => Date.now(),
 }) {
   if (!enabled) return null;
   const sw = nav?.serviceWorker;
@@ -117,6 +129,7 @@ export async function registerServiceWorker({
   let declined = false; // the user pressed "Later" in this page
   let lastController = sw.controller;
   let toldElsewhere = false;
+  const reoffers = new WeakMap(); // waiting worker → automatic re-offers so far
 
   sw.addEventListener('controllerchange', async () => {
     const previous = lastController;
@@ -151,7 +164,11 @@ export async function registerServiceWorker({
       // The toast was closed by something else (another popup took its place): ask again soon,
       // and on the next check, so the prompt is never lost for the rest of the visit.
       prompted = null;
-      setTimer?.(() => { if (reg.waiting && sw.controller && !accepted && !declined) offerUpdate(reg.waiting); }, reofferMs);
+      const n = reoffers.get(worker) ?? 0;
+      if (n < MAX_REOFFERS) {
+        reoffers.set(worker, n + 1);
+        setTimer?.(() => { if (reg.waiting && sw.controller && !accepted && !declined) offerUpdate(reg.waiting); }, reofferMs);
+      }
     }
   };
 
@@ -178,13 +195,21 @@ export async function registerServiceWorker({
 
   // Look for a new version ourselves instead of relying on the browser's own check after a
   // navigation, which does not run for a tab kept in memory or restored from the back/forward
-  // cache: on every load, whenever the app comes back to the foreground or online, and every
-  // hour while it stays open. A worker that finished installing is offered by the statechange
+  // cache: on a load the browser does not check (below), whenever the app comes back to the
+  // foreground or online, and every hour while it stays open. A worker that finished installing is offered by the statechange
   // listener above; one that is already waiting is offered here.
   let checking = false;
-  const checkForUpdate = async (why) => {
+  // A controlled load: the browser checks sw.js for this navigation, which counts as the last check.
+  let lastCheck = sw.controller ? now() : -Infinity;
+  const checkForUpdate = async (why, { throttled = false } = {}) => {
     if (checking || accepted) return;
+    if (throttled && now() - lastCheck < minCheckGapMs) {
+      // Checked a moment ago: no network, but a worker already waiting is still offered.
+      if (reg.waiting && sw.controller && !declined) offerUpdate(reg.waiting);
+      return;
+    }
     checking = true;
+    lastCheck = now();
     try {
       await reg.update();
       if (reg.waiting && sw.controller && !declined) {
@@ -196,12 +221,17 @@ export async function registerServiceWorker({
       checking = false;
     }
   };
-  if (reg.active) checkForUpdate('load'); // first visit: nothing to update yet
+  // On load, only a page that no worker controls (hard reload, Ctrl+Shift+R) is checked here: a
+  // controlled navigation already makes the browser check sw.js itself, and a second update job
+  // started at the same moment races it in Chromium. A skipWaiting() worker (sw-kill.js) installed
+  // by one job could then stay "installed" (waiting) for the rest of the visit, so the kill switch
+  // did not act (sw-kill-switch.spec.js failed ~1 in 20 under load). It also saves a sw.js fetch.
+  if (reg.active && !sw.controller) checkForUpdate('load');
   doc?.addEventListener?.('visibilitychange', () => {
-    if (doc.visibilityState === 'visible') checkForUpdate('back in view');
+    if (doc.visibilityState === 'visible') checkForUpdate('back in view', { throttled: true });
   });
-  win?.addEventListener?.('pageshow', (e) => { if (e?.persisted) checkForUpdate('restored'); });
-  win?.addEventListener?.('online', () => checkForUpdate('online'));
+  win?.addEventListener?.('pageshow', (e) => { if (e?.persisted) checkForUpdate('restored', { throttled: true }); });
+  win?.addEventListener?.('online', () => checkForUpdate('online', { throttled: true }));
   if (checkEveryMs > 0) {
     setRepeat?.(() => { if (!doc || doc.visibilityState === 'visible') checkForUpdate('hourly'); }, checkEveryMs);
   }

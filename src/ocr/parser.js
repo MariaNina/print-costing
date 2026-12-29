@@ -39,8 +39,11 @@ const isMeterTok = (t) => /[mM]$/.test(t) && /\d/.test(t);
 const isSameLineGramTok = (t) => /\d/.test(t) && !isMeterTok(t) && /[g¢9]\W*$/.test(t);
 /**
  * Same-line cells ("32.74 m   99.21 g", sample-06): after the row label the tokens alternate
- * meters, grams, meters, grams… Returns the grams tokens, or null when the line is not exactly
- * that shape (a two-line table's meters line, or a misread one, never qualifies).
+ * meters, grams, meters, grams… Returns { grams, meters } tokens, or null when the line is not
+ * exactly that shape. A two-line table's meters line usually fails it, but not always: in a 2- or
+ * 4-column table "1 32.74 m 33.19" (last 'm' lost, value ending in 9) does qualify. That is
+ * harmless: extract.js drops a row whose grams count is not the column count, and the real
+ * grams line under it falls through as an orphan.
  */
 function sameLineGrams(toks) {
   const first = toks.findIndex(isMeterTok);
@@ -50,7 +53,7 @@ function sameLineGrams(toks) {
   for (let i = 0; i < data.length; i += 2) {
     if (!isMeterTok(data[i]) || !isSameLineGramTok(data[i + 1])) return null;
   }
-  return data.filter((_, i) => i % 2 === 1);
+  return { grams: data.filter((_, i) => i % 2 === 1), meters: data.filter((_, i) => i % 2 === 0) };
 }
 const lastTimeToken = (s) => tokens(s).filter((t) => /\d/.test(t)).pop() ?? null;
 
@@ -121,7 +124,7 @@ export function parseText(text) {
       if (tm) out.times.total = lastTimeToken(tm[1]);
       continue;
     }
-    // A meters line (slot N or Total). Meters are never turned into numbers (REQ-008).
+    // A meters line (slot N or Total). Meters never become field values (REQ-008).
     const meterToks = toks.filter(isMeterTok);
     const sameLine = meterToks.length ? sameLineGrams(toks) : null;
     if (meterToks.length >= 2 || sameLine) {
@@ -133,7 +136,9 @@ export function parseText(text) {
         slot = sm ? parseInt(sm[1], 10) : null;
       }
       if (sameLine) {
-        out.rows.push({ kind: isTotal ? 'total' : 'slot', slot, gramsRaw: sameLine, sameLine: true });
+        // metersRaw is kept for extract.js's grams-per-metre plausibility check only; meters
+        // never become a field value (REQ-008).
+        out.rows.push({ kind: isTotal ? 'total' : 'slot', slot, gramsRaw: sameLine.grams, metersRaw: sameLine.meters, sameLine: true });
         out.layout.sameLine++;
         pendingRow = null;
         continue;
