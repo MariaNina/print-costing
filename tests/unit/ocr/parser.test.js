@@ -216,13 +216,35 @@ describe('tables without a Total row or with missing columns', () => {
     const r = extractFromTexts([t, t, t]);
     expect(r.status).toBe('unreadable');
   });
-  it('several slots, no Total row → Total grams is the sum of the slot totals', () => {
+  it('several slots, no Total row → Total grams and breakdown blank (red): the row was lost or cropped', () => {
     const t = 'Filament Model Support Total\n1 10.00m 1.00m 11.00m\n30.00g 3.00g 33.00g\n3 5.00m 0.00m 5.00m\n15.50g 0.00g 15.50g\nTotal cost: 2.00';
     const r = extractFromTexts([t, t, t]);
-    expect(r.slots.map((s) => s.slot)).toEqual([1, 3]);
-    expect(r.totalGrams).toMatchObject({ value: 48.5, confidence: 'medium', derived: true, why: 'no Total row: sum of the slots' });
-    expect(r.breakdown.model.value).toBe(45.5);
-    expect(r.checks.find((c) => c.id === 'grams-sum').pass).toBe(true);
+    expect(r.slots.map((s) => [s.slot, s.grams.value])).toEqual([[1, 33], [3, 15.5]]);
+    expect(r.totalGrams).toMatchObject({ value: null, confidence: 'low', missing: true });
+    expect(r.totalGrams.derived).toBeUndefined();
+    expect(r.breakdown.model).toMatchObject({ value: null, missing: true });
+    expect(r.missing).toContain('total.Total');
+    expect(r.notes).not.toContain('No Total row in the screenshot: totals are the slot sums.');
+  });
+  // Mikasa's repro (PR #13 review): 2 slots, Total row and slot 1's meters line lost in every
+  // variant, slot 2's grams line column-shifted in one variant.
+  it('two slots, no Total row, slot 1 meters line lost → slot 1 grams never voted into slot 2; Total blank', () => {
+    const head = 'Filament Model Support Total\n30.00g 3.00g 33.00g\n2 5.00m 1.00m 6.00m\n';
+    const tail = '\nTotal cost: 2.00';
+    const ok = `${head}5.50g 1.00g 6.50g${tail}`;
+    const shifted = `${head}5.50g 1.00g6.50g${tail}`;
+    const r = extractFromTexts([ok, ok, shifted]);
+    expect(r.fields['slot2.Total']).toMatchObject({ value: 6.5, confidence: 'high' });
+    expect(r.fields['slot2.Model'].value).toBe(5.5);
+    expect(r.slots.map((s) => s.slot)).toEqual([2]);
+    expect(r.totalGrams).toMatchObject({ value: null, missing: true });
+    expect(JSON.stringify(r.fields)).not.toMatch(/"value":33\b/);
+  });
+  it('lone grams line without a "Total cost:" line (table end not seen) is not guessed into slot 1', () => {
+    const t = 'Filament Model Total\n10.00g 10.00g';
+    const r = extractFromTexts([t, t, t]);
+    expect(r.fields['slot1.Total']?.value ?? null).toBeNull();
+    expect(r.totalGrams).toMatchObject({ value: null, missing: true });
   });
   it('no Total row and a slot unreadable → Total grams blank (red), not a partial sum', () => {
     const t = 'Filament Model Total\n1 10.00m 10.00m\n30.00g 30.00g\n2 5.00m 5.00m\nTotal cost: 2.00';

@@ -41,6 +41,8 @@ describe('timeParser delegates to the engine parseDuration (INT-002)', () => {
   });
   it('upper-case units stay invalid on the OCR path (the engine alone accepts them)', () => {
     expect(parseTime('4H15M').valid).toBe(false);
+    expect(parseTime('4h15M').valid).toBe(false);
+    expect(parseTime('4H15m').valid).toBe(false);
   });
 });
 

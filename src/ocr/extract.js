@@ -188,20 +188,28 @@ export function extractFromTexts(texts) {
     return groups.get(key);
   };
   const orphansByVariant = [];
+  // Per variant: the slot rows that came with a grams line (a leftover orphan never joins those).
+  const slotsWithGrams = [];
   for (const p of parsed) {
     const orphans = [];
+    const withGrams = new Set();
     for (const row of p.rows) {
       if (row.kind === 'orphan') { const c = cellCandidates(row); if (c) orphans.push(c); continue; }
       if (row.kind === 'slot' && (row.slot === null || row.slot < 1)) continue;
+      if (row.kind === 'slot' && row.gramsRaw) withGrams.add(row.slot);
       const g = groupFor(row.kind === 'total' ? 'total' : `slot${row.slot}`, row.kind, row.slot);
       const cands = cellCandidates(row);
       if (cands) vote(g, cands);
     }
     orphansByVariant.push(orphans);
+    slotsWithGrams.push(withGrams);
   }
   // Orphan grams lines (meters line not read): attach by value to the one row whose Total cell
-  // already holds one of the orphan's Total candidates. With no Total row and at most one slot
-  // row in the whole table, the leftover orphan (≤1 per variant) is that single slot's grams.
+  // already holds one of the orphan's Total candidates. With no Total row, at most one slot
+  // row in the whole table and a "Total cost:" line (the table really ended: single-filament
+  // layout), the leftover orphan (≤1 per variant) is that single slot's grams — but only in a
+  // variant where that slot row has no grams line of its own. Otherwise, in a multi-filament
+  // screenshot that lost its Total row, one slot's grams could be voted into another slot.
   const named = [...groups.values()];
   const leftovers = orphansByVariant.map((orphans) => orphans.filter((cands) => {
     const hits = named.filter((g) => cands[nCols - 1].some((v) => g.cells[nCols - 1].has(v)));
@@ -211,10 +219,18 @@ export function extractFromTexts(texts) {
   }));
   const notes = [];
   const slotGroups = named.filter((g) => g.kind === 'slot');
-  if (!groups.has('total') && slotGroups.length <= 1 && leftovers.some((l) => l.length) && leftovers.every((l) => l.length <= 1)) {
-    const g = slotGroups[0] || groupFor('slot1', 'slot', 1);
-    if (!slotGroups.length) notes.push('Filament slot number not read; assumed slot 1.');
-    leftovers.forEach((l) => l.forEach((cands) => vote(g, cands)));
+  const sawTotalCost = parsed.some((p) => p.sawTotalCost);
+  // A grams line left over that no row could take is evidence of a slot row we did not read.
+  let unplaced = leftovers.some((l) => l.length);
+  if (!groups.has('total') && sawTotalCost && slotGroups.length <= 1 && leftovers.every((l) => l.length <= 1)) {
+    const slot = slotGroups[0]?.slot ?? 1;
+    const usable = leftovers.map((l, i) => (parsed[i].sawTotalCost && !slotsWithGrams[i].has(slot) ? l : []));
+    if (usable.some((l) => l.length)) {
+      const g = slotGroups[0] || groupFor('slot1', 'slot', 1);
+      if (!slotGroups.length) notes.push('Filament slot number not read; assumed slot 1.');
+      usable.forEach((l) => l.forEach((cands) => vote(g, cands)));
+      unplaced = usable.some((l, i) => l.length !== leftovers[i].length);
+    }
   }
 
   const fields = {};
@@ -239,16 +255,18 @@ export function extractFromTexts(texts) {
   slots.sort((a, b) => a.slot - b.slot);
 
   // No Total row (single-filament screenshots show "Total cost:" right under the slot): the
-  // totals are the slot sums, shown amber ('medium', "check") and marked derived — never red
-  // when every slot value was read, never 'high' because nothing on screen confirms them.
+  // totals are the slot's values, shown amber ('medium', "check") and marked derived — never
+  // 'high' because nothing on screen confirms them. Only for exactly one slot and a "Total cost:"
+  // line: multi-filament screenshots always show a Total row, so 2+ slots without one means the
+  // row was lost or cropped and a whole slot row may be gone too; the Total stays blank (red).
+  // The same when a grams line was left unplaced (its slot row's meters line was not read).
   const derive = (c) => {
     const vals = slots.map((s) => fields[`slot${s.slot}.${c}`]);
     if (!vals.length || vals.some((f) => !f || f.value === null)) return blankField('no Total row and a slot value is missing');
     const sum = vals.reduce((a, f) => a + Math.round(f.value * 100), 0) / 100;
-    const why = slots.length === 1 ? 'no Total row: taken from the only slot' : 'no Total row: sum of the slots';
-    return { ...field(sum, 'medium', why), derived: true };
+    return { ...field(sum, 'medium', 'no Total row: taken from the only slot'), derived: true };
   };
-  const derived = !totalRow && slots.length > 0 && gramsUsable;
+  const derived = !totalRow && slots.length === 1 && sawTotalCost && !unplaced && gramsUsable;
   if (derived) notes.push('No Total row in the screenshot: totals are the slot sums.');
   const totalGrams = totalRow?.Total || (derived ? derive('Total') : blankField());
   fields['total.Total'] = totalGrams;
