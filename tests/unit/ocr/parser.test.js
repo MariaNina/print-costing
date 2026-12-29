@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { parseText, gramCandidates } from '../../../src/ocr/parser.js';
+import { parseText, gramCandidates, fixSlotNumbers } from '../../../src/ocr/parser.js';
 import { extractFromTexts, capCandidates, MAX_COMBOS } from '../../../src/ocr/extract.js';
 import { EXPECTED } from '../../fixtures/ocr/expected.js';
 
@@ -45,7 +45,7 @@ describe('parseText', () => {
 });
 
 describe('extractFromTexts on recorded OCR text of the 3 samples', () => {
-  it.each(['01', '02', '03'])('sample-%s: every expected value', (n) => {
+  it.each(['01', '02', '03', '04', '05'])('sample-%s: every expected value', (n) => {
     const r = extractFromTexts(texts(n));
     for (const [k, exp] of Object.entries(EXPECTED[`sample-${n}.png`])) expect(same(r.fields[k]?.value ?? null, exp), k).toBe(true);
     expect(r.status).toBe('ok');
@@ -154,5 +154,167 @@ describe('combination cap (INT-002)', () => {
     expect(Date.now() - t0).toBeLessThan(2000);
     expect(r.plates).toHaveLength(99);
     expect(r.totalTime.value).toBe('8h25m');
+  });
+});
+
+// sample-04 class: one filament, no Purged/Tower columns, no Total row ("Total cost:" instead).
+const SINGLE = `Filament Model Support Total
+1 133.32m 0.37m 133.69m
+397.62g 1.11g 398.73g
+Total cost: 7.97
+Time Estimation
+Plate 1 4h49m
+Plate 2 2h47m
+Total 7h36m`;
+
+describe('tables without a Total row or with missing columns', () => {
+  it('parses a 3-column header and glues units split off by a space', () => {
+    const p = parseText('Filament Model Support Total\nm1  13332 m  037m  133.69 m\n397.62 g 111g 398.73 ¢g\nTotal cost: 7.97');
+    expect(p.columns).toEqual(['Model', 'Support', 'Total']);
+    expect(p.rows).toEqual([{ kind: 'slot', slot: 1, gramsRaw: ['397.62g', '111g', '398.73¢g'] }]);
+    expect(p.sawTotalCost).toBe(true);
+  });
+  it('keeps a grams line whose meters line was not read as an orphan (table section only)', () => {
+    const p = parseText('Filament Model Support Total\n397.629 111g 398.73 g\nTotal cost: 7.97\n12.34g 5.67g 18.01g');
+    expect(p.rows).toEqual([{ kind: 'orphan', slot: null, gramsRaw: ['397.629', '111g', '398.73g'] }]);
+  });
+  it('single slot, no Total row → Total grams and breakdown derived from the slot, amber; Purged/Tower absent', () => {
+    const r = extractFromTexts([SINGLE, SINGLE, SINGLE]);
+    expect(r.status).toBe('ok');
+    expect(r.slots.map((s) => [s.slot, s.grams.value, s.grams.confidence])).toEqual([[1, 398.73, 'high']]);
+    expect(r.totalGrams).toMatchObject({ value: 398.73, confidence: 'medium', derived: true, missing: false });
+    expect(r.breakdown.model).toMatchObject({ value: 397.62, confidence: 'medium', derived: true });
+    expect(r.breakdown.support).toMatchObject({ value: 1.11, confidence: 'medium', derived: true });
+    expect(r.breakdown.purged).toMatchObject({ value: null, absent: true, missing: false });
+    expect(r.breakdown.tower).toMatchObject({ value: null, absent: true, missing: false });
+    expect(r.notes).toContain('No Total row in the screenshot: totals are the slot sums.');
+    expect(r.checks.find((c) => c.id === 'row-slot1')).toMatchObject({ pass: true, message: 'Slot 1: Model + Support = Total' });
+    expect(r.missing).toEqual([]);
+  });
+  it('never reads "Total cost:" as grams', () => {
+    const r = extractFromTexts([SINGLE]);
+    expect(JSON.stringify(r.fields)).not.toMatch(/7\.97/);
+    expect(r.totalGrams.value).toBe(398.73);
+  });
+  it('meters line lost in every variant → the lone grams line is slot 1 (noted)', () => {
+    const t = SINGLE.split('\n').filter((l) => !/m$/.test(l) || /Total|Plate/.test(l)).join('\n');
+    expect(t).not.toMatch(/133\.32m/);
+    const r = extractFromTexts([t, t, t]);
+    expect(r.fields['slot1.Total']).toMatchObject({ value: 398.73, confidence: 'high' });
+    expect(r.totalGrams).toMatchObject({ value: 398.73, confidence: 'medium', derived: true });
+    expect(r.notes).toContain('Filament slot number not read; assumed slot 1.');
+  });
+  it('orphan grams line joins the row it matches by value in another variant', () => {
+    const lost = SINGLE.replace('1 133.32m 0.37m 133.69m\n', '');
+    const r = extractFromTexts([SINGLE, lost, lost]);
+    expect(r.fields['slot1.Total']).toMatchObject({ value: 398.73, confidence: 'high' });
+    expect(r.fields['slot1.Model'].value).toBe(397.62);
+    expect(r.notes).not.toContain('Filament slot number not read; assumed slot 1.');
+  });
+  it('two orphans in one variant of a multi-row table are not guessed into slots', () => {
+    const t = 'Filament Model Total\n10.00g 10.00g\n20.00g 20.00g\nTotal cost: 1.00';
+    const r = extractFromTexts([t, t, t]);
+    expect(r.status).toBe('unreadable');
+  });
+  it('several slots, no Total row → Total grams and breakdown blank (red): the row was lost or cropped', () => {
+    const t = 'Filament Model Support Total\n1 10.00m 1.00m 11.00m\n30.00g 3.00g 33.00g\n3 5.00m 0.00m 5.00m\n15.50g 0.00g 15.50g\nTotal cost: 2.00';
+    const r = extractFromTexts([t, t, t]);
+    expect(r.slots.map((s) => [s.slot, s.grams.value])).toEqual([[1, 33], [3, 15.5]]);
+    expect(r.totalGrams).toMatchObject({ value: null, confidence: 'low', missing: true });
+    expect(r.totalGrams.derived).toBeUndefined();
+    expect(r.breakdown.model).toMatchObject({ value: null, missing: true });
+    expect(r.missing).toContain('total.Total');
+    expect(r.notes).not.toContain('No Total row in the screenshot: totals are the slot sums.');
+  });
+  // Mikasa's repro (PR #13 review): 2 slots, Total row and slot 1's meters line lost in every
+  // variant, slot 2's grams line column-shifted in one variant.
+  it('two slots, no Total row, slot 1 meters line lost → slot 1 grams never voted into slot 2; Total blank', () => {
+    const head = 'Filament Model Support Total\n30.00g 3.00g 33.00g\n2 5.00m 1.00m 6.00m\n';
+    const tail = '\nTotal cost: 2.00';
+    const ok = `${head}5.50g 1.00g 6.50g${tail}`;
+    const shifted = `${head}5.50g 1.00g6.50g${tail}`;
+    const r = extractFromTexts([ok, ok, shifted]);
+    expect(r.fields['slot2.Total']).toMatchObject({ value: 6.5, confidence: 'high' });
+    expect(r.fields['slot2.Model'].value).toBe(5.5);
+    expect(r.slots.map((s) => s.slot)).toEqual([2]);
+    expect(r.totalGrams).toMatchObject({ value: null, missing: true });
+    expect(JSON.stringify(r.fields)).not.toMatch(/"value":33\b/);
+  });
+  it('lone grams line without a "Total cost:" line (table end not seen) is not guessed into slot 1', () => {
+    const t = 'Filament Model Total\n10.00g 10.00g';
+    const r = extractFromTexts([t, t, t]);
+    expect(r.fields['slot1.Total']?.value ?? null).toBeNull();
+    expect(r.totalGrams).toMatchObject({ value: null, missing: true });
+  });
+  it('no Total row and a slot unreadable → Total grams blank (red), not a partial sum', () => {
+    const t = 'Filament Model Total\n1 10.00m 10.00m\n30.00g 30.00g\n2 5.00m 5.00m\nTotal cost: 2.00';
+    const r = extractFromTexts([t]);
+    expect(r.totalGrams).toMatchObject({ value: null, confidence: 'low', missing: true });
+    expect(r.missing).toContain('total.Total');
+  });
+  it('Model + Total only (Support, Purged, Tower not shown) still solves the row by header', () => {
+    const t = 'Filament Model Total\n1 10.00m 10.00m\n30.00g 30.00g\nTotal 10.00m 10.00m\n30.00g 30.00g';
+    const r = extractFromTexts([t, t]);
+    expect(r.totalGrams).toMatchObject({ value: 30, confidence: 'high' });
+    expect(r.totalGrams.derived).toBeUndefined();
+    expect(['support', 'purged', 'tower'].every((k) => r.breakdown[k].absent)).toBe(true);
+  });
+});
+
+describe('slot numbers lost or misread behind the swatch (sample-05)', () => {
+  const nums = (arr) => fixSlotNumbers(arr.map((slot) => ({ slot }))).map((r) => r.slot);
+  it.each([
+    [[1, 2, 3, 4, 5, null, 7, 3, 9], [1, 2, 3, 4, 5, 6, 7, 8, 9]], // sample-05 up3: "[J" and "m3" for 6 and 8
+    [[1, 2, 3, 4, null, null, 7, 8, 9], [1, 2, 3, 4, 5, 6, 7, 8, 9]], // "HS", "[I"
+    [[null, 2, 3], [1, 2, 3]],
+    [[1, 3], [1, 3]], // sample-02: a real gap is kept
+    [[1, null, 4], [1, null, 4]], // 2 or 3: not forced, left unread
+    [[null, 3], [null, 3]], // 1 or 2
+    [[1, 2, null], [1, 2, null]], // the last row is not forced
+    [[2, 1], [2, null]], // the 2nd row cannot be slot 1: that number casts no vote
+    [[3, 2], [3, 2]], // two equally long chains: nothing changed
+  ])('%j → %j', (inp, exp) => expect(nums(inp)).toEqual(exp));
+
+  it('parseText applies it to the meters rows of one variant', () => {
+    const t = `Filament Model Support Purged Tower Total
+m1 046m 000m 016m 007m 070m
+148g 000g 052g 022g 221g
+LI) 046m 000m 012m 007m 066m
+148g 000g 040g 022g 209g
+m3 046m 000m 004m 006m 056m
+148g 000g 013g 018g 179g`;
+    expect(parseText(t).rows.map((r) => r.slot)).toEqual([1, 2, 3]);
+  });
+
+  it('sample-05 recorded text: 9 slots, 7 plates incl. 44m34s, Total cost ignored, all high', () => {
+    const r = extractFromTexts(texts('05'));
+    expect(r.slots.map((s) => s.slot)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(r.fields['plate3.time']).toMatchObject({ value: '44m34s', seconds: 44 * 60 + 34 });
+    expect(Object.values(r.fields).some((f) => f.value === 12.33)).toBe(false);
+    expect(Object.entries(r.fields).filter(([, f]) => f.confidence !== 'high').map(([k]) => k)).toEqual([]);
+    expect(r.checks.every((c) => c.pass !== false)).toBe(true);
+  });
+});
+
+describe('ambiguous time readings in the solve ("1Th20m": 1h20m or 11h20m)', () => {
+  const T = (p4, total = '12h27m') => `Time Estimation\nPlate 1 4h49m\nPlate 2 2h47m\nPlate 3 3h30m\nPlate 4 ${p4}\nTotal ${total}`;
+  it('other variants read it cleanly → their value, high (sample-04 at 3×)', () => {
+    const r = extractFromTexts([T('1h20m'), T('1Th20m'), T('1h20m')]);
+    expect(r.fields['plate4.time']).toMatchObject({ value: '1h20m', confidence: 'high' });
+  });
+  it('only the ambiguous reading, plate sum picks one → that value, amber (never high)', () => {
+    const r = extractFromTexts([T('1Th20m')]);
+    expect(r.fields['plate4.time']).toMatchObject({ value: '1h20m', confidence: 'medium', seconds: 4800 });
+    expect(r.fields['plate4.time'].why).toMatch(/unclear/);
+  });
+  it('only the ambiguous reading, plate sum does not decide → blank (red)', () => {
+    const r = extractFromTexts([T('1Th20m', '20h0m')]);
+    expect(r.fields['plate4.time']).toMatchObject({ value: null, confidence: 'low', missing: true });
+  });
+  it('both readings close the sum (wide tolerance) → blank, not a guess', () => {
+    // 1h2m vs 1h21m with 30 plates of 0m: tolerance 30 min covers both.
+    const plates = Array.from({ length: 29 }, (_, i) => `Plate ${i + 2} 0m`).join('\n');
+    const r = extractFromTexts([`Time Estimation\nPlate 1 1h2Tm\n${plates}\nTotal 1h10m`]);
+    expect(r.fields['plate1.time']).toMatchObject({ value: null, confidence: 'low' });
   });
 });

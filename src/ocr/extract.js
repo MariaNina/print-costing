@@ -85,7 +85,13 @@ function solveTimes(parsed, nVar) {
     const m = new Map();
     for (const r of raws) {
       const p = parseTime(r);
-      if (p.valid) m.set(p.normalized, { seconds: p.seconds, votes: (m.get(p.normalized)?.votes || 0) + 1 });
+      // An ambiguous reading ("1Th20m": 1h20m or 11h20m) splits its one vote across its
+      // readings, so on its own it never reaches 'high'; other variants or the plate sum decide.
+      const opts = p.valid ? [p] : p.ambiguous ? p.candidates : [];
+      for (const o of opts) {
+        const prev = m.get(o.normalized);
+        m.set(o.normalized, { seconds: o.seconds, votes: (prev?.votes || 0) + 1 / opts.length, clean: Boolean(prev?.clean || p.valid) });
+      }
     }
     return m;
   };
@@ -97,31 +103,38 @@ function solveTimes(parsed, nVar) {
   // total within D-007 tolerance (1 min per plate) — same idea as the grams row solve.
   const maps = [...plateMaps, totalMap];
   const lists = capCandidates(maps.map((m) => (m.size ? [...m.keys()] : [null])), (i, k) => (k === null ? 0 : maps[i].get(k).votes));
+  const sumCloses = (combo) => {
+    if (!plateNums.length || combo.some((k) => k === null)) return false;
+    const sum = combo.slice(0, -1).reduce((a, k, i) => a + maps[i].get(k).seconds, 0);
+    return Math.abs(sum - maps[maps.length - 1].get(combo[combo.length - 1]).seconds) <= TIME_TOL_S * plateNums.length;
+  };
   let best = null;
   for (const combo of cartesian(lists)) {
     const votes = combo.reduce((s, k, i) => s + (k === null ? 0 : maps[i].get(k).votes), 0);
-    let ok = false;
-    if (plateNums.length && combo.every((k) => k !== null)) {
-      const sum = combo.slice(0, -1).reduce((a, k, i) => a + maps[i].get(k).seconds, 0);
-      ok = Math.abs(sum - maps[maps.length - 1].get(combo[combo.length - 1]).seconds) <= TIME_TOL_S * plateNums.length;
-    }
+    const ok = sumCloses(combo);
     const score = (ok ? 1000 : 0) + votes;
     if (!best || score > best.score) best = { combo, ok, score };
   }
-  const conf = (k, m) => {
+  // A key that only ambiguous readings back is kept (amber) only when the plate sum picks it out:
+  // if another reading in the same cell also closes the sum, the cell stays blank.
+  const unique = (i) => lists[i].every((k) => k === best.combo[i] || !sumCloses(best.combo.map((x, j) => (j === i ? k : x))));
+  const conf = (k, m, i) => {
     if (k === null) return 'low';
     const support = m.get(k).votes / nVar;
+    if (!m.get(k).clean) return best.ok && unique(i) ? 'medium' : 'low';
     if (best.ok) return support >= 0.5 ? 'high' : 'medium';
     return support >= 0.5 ? 'medium' : 'low'; // stricter than OCR_SPEC §6: a lone unchecked reading is blanked
   };
-  const mk = (k, m) => {
-    const c = conf(k, m);
-    const why = best.ok ? 'plate times add up to the total' : 'plate times could not be checked against the total';
+  const mk = (k, m, i) => {
+    const c = conf(k, m, i);
+    const why = k !== null && !m.get(k).clean
+      ? (c === 'low' ? 'unclear reading (OCR glyph could be a digit or junk)' : 'unclear reading: the plate sum picks this one')
+      : best.ok ? 'plate times add up to the total' : 'plate times could not be checked against the total';
     const seconds = k === null ? null : m.get(k).seconds;
     return { ...field(k, c, k === null ? 'not read' : why), hours: c === 'low' ? null : seconds / 3600, seconds: c === 'low' ? null : seconds };
   };
-  const plates = plateNums.map((n, i) => ({ plate: n, time: mk(best.combo[i], plateMaps[i]) }));
-  const totalTime = mk(best.combo[best.combo.length - 1], totalMap);
+  const plates = plateNums.map((n, i) => ({ plate: n, time: mk(best.combo[i], plateMaps[i], i) }));
+  const totalTime = mk(best.combo[best.combo.length - 1], totalMap, maps.length - 1);
   return { plates, totalTime, sumOk: best.ok };
 }
 
@@ -159,19 +172,64 @@ export function extractFromTexts(texts) {
   const nCols = columns.length;
 
   const groups = new Map();
+  // Grams tokens of a row → candidate lists per column, or null when this variant casts no vote.
+  const cellCandidates = (row) => {
+    if (!row.gramsRaw || !gramsUsable) return null;
+    const gt = row.gramsRaw.filter((t) => /\d/.test(t));
+    if (gt.length !== nCols) return null;            // column shift: this variant casts no vote
+    return gt.map((t) => gramCandidates(t));
+  };
+  const vote = (g, cands) => cands.forEach((list, i) => list.forEach((v, k) => {
+    const m = g.cells[i];
+    m.set(v, (m.get(v) || 0) + (k === 0 ? 1 : 0.9));
+  }));
+  const groupFor = (key, kind, slot) => {
+    if (!groups.has(key)) groups.set(key, { kind, slot, cells: columns.map(() => new Map()) });
+    return groups.get(key);
+  };
+  const orphansByVariant = [];
+  // Per variant: the slot rows that came with a grams line (a leftover orphan never joins those).
+  const slotsWithGrams = [];
   for (const p of parsed) {
+    const orphans = [];
+    const withGrams = new Set();
     for (const row of p.rows) {
+      if (row.kind === 'orphan') { const c = cellCandidates(row); if (c) orphans.push(c); continue; }
       if (row.kind === 'slot' && (row.slot === null || row.slot < 1)) continue;
-      const key = row.kind === 'total' ? 'total' : `slot${row.slot}`;
-      if (!groups.has(key)) groups.set(key, { kind: row.kind, slot: row.slot, cells: columns.map(() => new Map()) });
-      const g = groups.get(key);
-      if (!row.gramsRaw || !gramsUsable) continue;
-      const gt = row.gramsRaw.filter((t) => /\d/.test(t));
-      if (gt.length !== nCols) continue;              // column shift: this variant casts no vote
-      gt.forEach((t, i) => gramCandidates(t).forEach((v, k) => {
-        const m = g.cells[i];
-        m.set(v, (m.get(v) || 0) + (k === 0 ? 1 : 0.9));
-      }));
+      if (row.kind === 'slot' && row.gramsRaw) withGrams.add(row.slot);
+      const g = groupFor(row.kind === 'total' ? 'total' : `slot${row.slot}`, row.kind, row.slot);
+      const cands = cellCandidates(row);
+      if (cands) vote(g, cands);
+    }
+    orphansByVariant.push(orphans);
+    slotsWithGrams.push(withGrams);
+  }
+  // Orphan grams lines (meters line not read): attach by value to the one row whose Total cell
+  // already holds one of the orphan's Total candidates. With no Total row, at most one slot
+  // row in the whole table and a "Total cost:" line (the table really ended: single-filament
+  // layout), the leftover orphan (≤1 per variant) is that single slot's grams — but only in a
+  // variant where that slot row has no grams line of its own. Otherwise, in a multi-filament
+  // screenshot that lost its Total row, one slot's grams could be voted into another slot.
+  const named = [...groups.values()];
+  const leftovers = orphansByVariant.map((orphans) => orphans.filter((cands) => {
+    const hits = named.filter((g) => cands[nCols - 1].some((v) => g.cells[nCols - 1].has(v)));
+    if (hits.length !== 1) return true;
+    vote(hits[0], cands);
+    return false;
+  }));
+  const notes = [];
+  const slotGroups = named.filter((g) => g.kind === 'slot');
+  const sawTotalCost = parsed.some((p) => p.sawTotalCost);
+  // A grams line left over that no row could take is evidence of a slot row we did not read.
+  let unplaced = leftovers.some((l) => l.length);
+  if (!groups.has('total') && sawTotalCost && slotGroups.length <= 1 && leftovers.every((l) => l.length <= 1)) {
+    const slot = slotGroups[0]?.slot ?? 1;
+    const usable = leftovers.map((l, i) => (parsed[i].sawTotalCost && !slotsWithGrams[i].has(slot) ? l : []));
+    if (usable.some((l) => l.length)) {
+      const g = slotGroups[0] || groupFor('slot1', 'slot', 1);
+      if (!slotGroups.length) notes.push('Filament slot number not read; assumed slot 1.');
+      usable.forEach((l) => l.forEach((cands) => vote(g, cands)));
+      unplaced = usable.some((l, i) => l.length !== leftovers[i].length);
     }
   }
 
@@ -190,17 +248,31 @@ export function extractFromTexts(texts) {
       row[c] = field(v, gramConfidence(v, sol.ok, support), v === null ? 'not read' : sol.ok ? 'row sum closes' : 'row sum does not close');
       fields[`${key}.${c}`] = row[c];
     });
-    rowChecks.push({ id: `row-${key}`, pass: sol.combo.every((v) => v !== null) ? sol.ok : null, message: `${key === 'total' ? 'Total row' : `Slot ${g.slot}`}: Model + Support + Purged + Tower = Total` });
+    rowChecks.push({ id: `row-${key}`, pass: sol.combo.every((v) => v !== null) ? sol.ok : null, message: `${key === 'total' ? 'Total row' : `Slot ${g.slot}`}: ${columns.slice(0, -1).join(' + ')} = Total` });
     if (g.kind === 'total') totalRow = row;
     else slots.push({ slot: g.slot, grams: row.Total || blankField() });
   }
   slots.sort((a, b) => a.slot - b.slot);
 
-  const totalGrams = totalRow?.Total || blankField();
+  // No Total row (single-filament screenshots show "Total cost:" right under the slot): the
+  // totals are the slot's values, shown amber ('medium', "check") and marked derived — never
+  // 'high' because nothing on screen confirms them. Only for exactly one slot and a "Total cost:"
+  // line: multi-filament screenshots always show a Total row, so 2+ slots without one means the
+  // row was lost or cropped and a whole slot row may be gone too; the Total stays blank (red).
+  // The same when a grams line was left unplaced (its slot row's meters line was not read).
+  const derive = (c) => {
+    const vals = slots.map((s) => fields[`slot${s.slot}.${c}`]);
+    if (!vals.length || vals.some((f) => !f || f.value === null)) return blankField('no Total row and a slot value is missing');
+    const sum = vals.reduce((a, f) => a + Math.round(f.value * 100), 0) / 100;
+    return { ...field(sum, 'medium', 'no Total row: taken from the only slot'), derived: true };
+  };
+  const derived = !totalRow && slots.length === 1 && sawTotalCost && !unplaced && gramsUsable;
+  if (derived) notes.push('No Total row in the screenshot: totals are the slot sums.');
+  const totalGrams = totalRow?.Total || (derived ? derive('Total') : blankField());
   fields['total.Total'] = totalGrams;
   const pick = (c) => (totalRow && totalRow[c]) || (header && !header.includes(c)
     ? { ...field(null, 'high', 'column not shown in this screenshot'), absent: true }
-    : blankField());
+    : derived ? derive(c) : blankField());
   const breakdown = { model: pick('Model'), support: pick('Support'), purged: pick('Purged'), tower: pick('Tower') };
   ['Model', 'Support', 'Purged', 'Tower'].forEach((c) => { fields[`total.${c}`] = breakdown[c.toLowerCase()]; });
 
@@ -241,7 +313,6 @@ export function extractFromTexts(texts) {
     checks = [...formChecks(), ...rowChecks]; // the checks describe what the form will show
   }
 
-  const notes = [];
   if (!parsed.some((p) => p.sawTimeSection)) notes.push('Image ends early: the time section is missing.');
   if (!header) notes.push('Table header not found.');
 

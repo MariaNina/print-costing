@@ -20,29 +20,78 @@ export function gramCandidates(tok) {
 }
 
 const tokens = (line) => line.trim().split(/\s+/).filter(Boolean);
+/**
+ * Table tokens: a unit Tesseract split off its number ("133.69 m", "398.73 ¢g") is glued back
+ * on, so a spaced cell still counts as one meters/grams token. Only after a token with ≥2
+ * digits, so swatch junk next to a slot number ("m 1") is never glued.
+ */
+const tableTokens = (line) => tokens(line).reduce((acc, t) => {
+  if (/^[mMg¢]{1,2}$/.test(t) && acc.length && /\d.*\d/.test(acc[acc.length - 1]) && !/[mMg¢]$/.test(acc[acc.length - 1])) {
+    acc[acc.length - 1] += t;
+  } else acc.push(t);
+  return acc;
+}, []);
 const isGramsLine = (toks) => toks.length >= 2
   && toks.filter((t) => /\d/.test(t)).length >= toks.length - 1
   && !toks.some((t) => /^[0-9.]+[mM]$/.test(t));
 const lastTimeToken = (s) => tokens(s).filter((t) => /\d/.test(t)).pop() ?? null;
 
 /**
+ * Slot numbers sit behind a colour swatch and are often lost ("LI)", "[J") or misread ("m3" for
+ * 8). Rows are listed in ascending slot order, so: keep the longest chain of read numbers that
+ * can be in order (each step at least as large as the rows between), drop read numbers outside
+ * it, and fill unread rows only where the chain forces the number (a run of k unread rows between
+ * slots a and a+k+1, or before slot k+1 at the top). Several equally long chains → nothing is
+ * changed (no guessing). Mutates and returns `slotRows`.
+ * @param {Array<{slot:number|null}>} slotRows slot rows of one variant, in text order
+ */
+export function fixSlotNumbers(slotRows) {
+  const known = slotRows.map((r, i) => ({ i, v: r.slot })).filter((k) => k.v != null && k.v >= 1 && k.v >= k.i + 1);
+  if (!known.length) return slotRows;
+  const len = known.map(() => 1), ways = known.map(() => 1), prev = known.map(() => -1);
+  known.forEach((b, j) => {
+    for (let a = 0; a < j; a++) {
+      if (known[a].v - known[a].i > b.v - b.i) continue; // b.v - a.v >= b.i - a.i
+      if (len[a] + 1 > len[j]) { len[j] = len[a] + 1; ways[j] = ways[a]; prev[j] = a; }
+      else if (len[a] + 1 === len[j]) ways[j] += ways[a];
+    }
+  });
+  const max = Math.max(...len);
+  const ends = known.map((_, j) => j).filter((j) => len[j] === max);
+  if (ends.reduce((s, j) => s + ways[j], 0) !== 1) return slotRows;
+  const chain = new Set();
+  for (let j = ends[0]; j >= 0; j = prev[j]) chain.add(known[j].i);
+  slotRows.forEach((r, i) => { if (!chain.has(i)) r.slot = null; });
+  const anchors = [{ i: -1, v: 0 }, ...[...chain].sort((a, b) => a - b).map((i) => ({ i, v: slotRows[i].slot }))];
+  for (let k = 1; k < anchors.length; k++) {
+    const a = anchors[k - 1], b = anchors[k];
+    if (b.v - a.v === b.i - a.i) for (let i = a.i + 1; i < b.i; i++) slotRows[i].slot = a.v + (i - a.i);
+  }
+  return slotRows;
+}
+
+/**
  * @param {string} text OCR text of one variant
- * @returns {{ columns: string[]|null, rows: Array<{kind:'slot'|'total', slot:number|null, gramsRaw:string[]|null}>,
+ * A grams line with no meters line above it (Tesseract drops the line right under the header
+ * rule in single-slot screenshots, sample-04) is kept as kind 'orphan'; extract.js attaches it
+ * to a row by value, or to slot 1 when the table shows a single row.
+ * @returns {{ columns: string[]|null, rows: Array<{kind:'slot'|'total'|'orphan', slot:number|null, gramsRaw:string[]|null}>,
  *             times: { plates: Array<{plate:number, raw:string|null}>, total: string|null }, sawTimeSection: boolean, sawTotalCost: boolean }}
  */
 export function parseText(text) {
   const lines = String(text ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const out = { columns: null, rows: [], times: { plates: [], total: null }, sawTimeSection: false, sawTotalCost: false };
-  let pendingRow = null, inTime = false;
+  let pendingRow = null, inTime = false, inTable = false;
   for (const line of lines) {
-    const toks = tokens(line);
+    const toks = tableTokens(line);
     if (/filament/i.test(line) && /total/i.test(line)) {               // header row
       out.columns = toks.filter((t) => COLS_KNOWN.some((c) => c.toLowerCase() === t.toLowerCase()))
         .map((t) => COLS_KNOWN.find((c) => c.toLowerCase() === t.toLowerCase()));
+      inTable = true;
       continue;
     }
-    if (/time\s*estimation/i.test(line)) { inTime = true; out.sawTimeSection = true; pendingRow = null; continue; }
-    if (/total\s*cost/i.test(line)) { out.sawTotalCost = true; pendingRow = null; continue; } // REQ-005: ignored
+    if (/time\s*estimation/i.test(line)) { inTime = true; out.sawTimeSection = true; pendingRow = null; inTable = false; continue; }
+    if (/total\s*cost/i.test(line)) { out.sawTotalCost = true; pendingRow = null; inTable = false; continue; } // REQ-005: ignored
     if (inTime) {
       const pm = /plate\s*([0-9Il]{1,2})\b(.*)$/i.exec(line);
       if (pm) { out.times.plates.push({ plate: parseInt(pm[1].replace(/[Il]/g, '1'), 10), raw: lastTimeToken(pm[2]) }); continue; }
@@ -56,7 +105,7 @@ export function parseText(text) {
       const isTotal = /^total\b/i.test(line);
       let slot = null;
       if (!isTotal) {
-        const lead = line.slice(0, line.indexOf(meterToks[0])).replace(/[Il|](?=\s*$)/, '1');
+        const lead = line.slice(0, Math.max(0, line.indexOf(meterToks[0].replace(/[mM]+$/, '')))).replace(/[Il|](?=\s*$)/, '1');
         const sm = /(?:^|[^0-9])(\d{1,2})\s*$/.exec(lead);
         slot = sm ? parseInt(sm[1], 10) : null;
       }
@@ -64,10 +113,14 @@ export function parseText(text) {
       out.rows.push(pendingRow);
       continue;
     }
-    if (pendingRow && !pendingRow.gramsRaw && isGramsLine(toks)) {
+    if (!isGramsLine(toks)) continue;
+    if (pendingRow && !pendingRow.gramsRaw) {
       pendingRow.gramsRaw = toks;
       pendingRow = null;
+    } else if (inTable) {
+      out.rows.push({ kind: 'orphan', slot: null, gramsRaw: toks });
     }
   }
+  fixSlotNumbers(out.rows.filter((r) => r.kind === 'slot'));
   return out;
 }
