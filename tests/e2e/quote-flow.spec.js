@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 
 const SAMPLE_01 = fileURLToPath(new URL('../fixtures/ocr/sample-01.png', import.meta.url));
 const SAMPLE_04 = fileURLToPath(new URL('../fixtures/ocr/sample-04.png', import.meta.url));
+const SAMPLE_04_ORIGINAL = fileURLToPath(new URL('../fixtures/ocr/sample-04-original.png', import.meta.url));
 const SAMPLE_05 = fileURLToPath(new URL('../fixtures/ocr/sample-05.png', import.meta.url));
+const SAMPLE_06 = fileURLToPath(new URL('../fixtures/ocr/sample-06.png', import.meta.url));
 
 /** Collects console errors and requests to other origins for the whole test. */
 function watch(page, baseURL) {
@@ -221,14 +223,14 @@ test.describe('quote flow', () => {
     check();
   });
 
-  test('sample-04 (one filament, no Total row) via Browse: slot and derived Total filled, Total amber', async ({ page, baseURL }) => {
+  for (const [label, file] of [['sample-04', SAMPLE_04], ['sample-04-original (full-resolution screenshot)', SAMPLE_04_ORIGINAL]]) test(`${label} (one filament, no Total row) via Browse: slot and derived Total filled, Total amber`, async ({ page, baseURL }) => {
     test.setTimeout(120_000);
     const check = watch(page, baseURL);
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto('./');
     const chooser = page.waitForEvent('filechooser');
     await page.getByTestId('btn-browse').click();
-    await (await chooser).setFiles(SAMPLE_04);
+    await (await chooser).setFiles(file);
     await expect(page).toHaveURL(/#\/review$/, { timeout: 60_000 });
     await expect(page.getByTestId('slot-grams-0')).toHaveValue('398.73');
     await expect(page.getByTestId('slot-grams-1')).toHaveCount(0);
@@ -261,6 +263,28 @@ test.describe('quote flow', () => {
     await expect(page.getByTestId('total-time')).toHaveValue('19h30m');
     await expect(page.locator('.input-error')).toHaveCount(0);
     await expect(page.getByTestId('breakdown-model')).toContainText('653.75 g');
+    await expect(page.getByTestId('btn-next')).toBeEnabled();
+    check();
+  });
+
+  test('sample-06 (Model column only, meters and grams on one line) via Browse: every value filled, none red or amber', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const check = watch(page, baseURL);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto('./');
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByTestId('btn-browse').click();
+    await (await chooser).setFiles(SAMPLE_06);
+    await expect(page).toHaveURL(/#\/review$/, { timeout: 60_000 });
+    for (const [i, g] of ['99.21', '47.78', '24.26'].entries()) await expect(page.getByTestId(`slot-grams-${i}`)).toHaveValue(g);
+    await expect(page.getByTestId('slot-grams-3')).toHaveCount(0);
+    await expect(page.getByTestId('total-grams')).toHaveValue('171.25');
+    for (const [i, t] of ['1h29m', '46m18s', '29m7s', '2h29m'].entries()) await expect(page.getByTestId(`plate-time-${i}`)).toHaveValue(t);
+    await expect(page.getByTestId('total-time')).toHaveValue('5h13m');
+    await expect(page.locator('.input-error')).toHaveCount(0);
+    await expect(page.locator('.input-warning')).toHaveCount(0);
+    await expect(page.getByTestId('breakdown-model')).toContainText('171.25 g');
+    for (const k of ['support', 'purged', 'tower']) await expect(page.getByTestId(`breakdown-${k}`)).not.toHaveClass(/border-warning/);
     await expect(page.getByTestId('btn-next')).toBeEnabled();
     check();
   });

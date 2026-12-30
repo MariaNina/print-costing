@@ -8,6 +8,20 @@
 // app's worker is unregistered, its caches are deleted and the page reloads once from the network.
 
 export const CACHE_PREFIX = 'print-costing-precache-';
+/** An open, visible tab looks for a new version this often (ms). */
+export const UPDATE_CHECK_MS = 60 * 60 * 1000;
+/**
+ * Least time between two update checks started by the tab coming back into view, a bfcache
+ * restore or going online (ms). Each check is one small sw.js fetch, but when installs keep
+ * failing (storage quota on a phone, a half-deployed asset) each check downloads the whole
+ * precache again: without a gap every tab switch would cost megabytes of mobile data.
+ * The hourly check (and the load check of a page no worker controls) is not held back.
+ */
+export const MIN_CHECK_GAP_MS = 10 * 60 * 1000;
+/** A prompt closed by another popup (not answered) is shown again after this long (ms). */
+export const REOFFER_MS = 15 * 1000;
+/** At most this many automatic re-offers per waiting worker (the next update check still offers it). */
+export const MAX_REOFFERS = 3;
 const RELOADED_KEY = 'pc-sw-killed-reload';
 
 /**
@@ -67,6 +81,13 @@ export async function registerServiceWorker({
   cacheStorage = globalThis.caches,
   session = globalThis.sessionStorage,
   origin = globalThis.location?.origin,
+  win = globalThis.window,
+  setTimer = globalThis.setTimeout?.bind(globalThis),
+  setRepeat = globalThis.setInterval?.bind(globalThis),
+  checkEveryMs = UPDATE_CHECK_MS,
+  reofferMs = REOFFER_MS,
+  minCheckGapMs = MIN_CHECK_GAP_MS,
+  now = () => Date.now(),
 }) {
   if (!enabled) return null;
   const sw = nav?.serviceWorker;
@@ -94,7 +115,9 @@ export async function registerServiceWorker({
 
   let reg;
   try {
-    reg = await sw.register(`${base}sw.js`, { scope: base });
+    // updateViaCache 'none': update checks never use the HTTP cache (GitHub Pages sends
+    // max-age=600), for sw.js and anything it might import. Same as the default for sw.js itself.
+    reg = await sw.register(`${base}sw.js`, { scope: base, updateViaCache: 'none' });
   } catch (e) {
     log.warn('offline', 'Offline mode could not be set up', { error: String(e?.message ?? e) });
     return null;
@@ -106,6 +129,7 @@ export async function registerServiceWorker({
   let declined = false; // the user pressed "Later" in this page
   let lastController = sw.controller;
   let toldElsewhere = false;
+  const reoffers = new WeakMap(); // waiting worker → automatic re-offers so far
 
   sw.addEventListener('controllerchange', async () => {
     const previous = lastController;
@@ -137,7 +161,14 @@ export async function registerServiceWorker({
       declined = true;
       log.info('update', 'Update postponed: it is used the next time the app is opened');
     } else {
-      prompted = null; // the toast was closed by something else: ask again on the next check
+      // The toast was closed by something else (another popup took its place): ask again soon,
+      // and on the next check, so the prompt is never lost for the rest of the visit.
+      prompted = null;
+      const n = reoffers.get(worker) ?? 0;
+      if (n < MAX_REOFFERS) {
+        reoffers.set(worker, n + 1);
+        setTimer?.(() => { if (reg.waiting && sw.controller && !accepted && !declined) offerUpdate(reg.waiting); }, reofferMs);
+      }
     }
   };
 
@@ -162,18 +193,48 @@ export async function registerServiceWorker({
   if (reg.waiting && sw.controller) offerUpdate(reg.waiting);
   if (reg.active && hadController) logReady();
 
-  // Look for a new version whenever the app comes back to the foreground.
-  doc?.addEventListener?.('visibilitychange', async () => {
-    if (doc.visibilityState !== 'visible') return;
+  // Look for a new version ourselves instead of relying on the browser's own check after a
+  // navigation, which does not run for a tab kept in memory or restored from the back/forward
+  // cache: on a load the browser does not check (below), whenever the app comes back to the
+  // foreground or online, and every hour while it stays open. A worker that finished installing is offered by the statechange
+  // listener above; one that is already waiting is offered here.
+  let checking = false;
+  // A controlled load: the browser checks sw.js for this navigation, which counts as the last check.
+  let lastCheck = sw.controller ? now() : -Infinity;
+  const checkForUpdate = async (why, { throttled = false } = {}) => {
+    if (checking || accepted) return;
+    if (throttled && now() - lastCheck < minCheckGapMs) {
+      // Checked a moment ago: no network, but a worker already waiting is still offered.
+      if (reg.waiting && sw.controller && !declined) offerUpdate(reg.waiting);
+      return;
+    }
+    checking = true;
+    lastCheck = now();
     try {
       await reg.update();
-      if (reg.waiting && sw.controller && !accepted && !declined) {
+      if (reg.waiting && sw.controller && !declined) {
         offerUpdate(reg.waiting);
-      } else if (!reg.installing && !reg.waiting) log.debug('update', 'No update available');
+      } else if (!reg.installing && !reg.waiting) log.debug('update', `No update available (${why})`);
     } catch {
       log.debug('update', 'Update check failed (offline?)');
+    } finally {
+      checking = false;
     }
+  };
+  // On load, only a page that no worker controls (hard reload, Ctrl+Shift+R) is checked here: a
+  // controlled navigation already makes the browser check sw.js itself, and a second update job
+  // started at the same moment races it in Chromium. A skipWaiting() worker (sw-kill.js) installed
+  // by one job could then stay "installed" (waiting) for the rest of the visit, so the kill switch
+  // did not act (sw-kill-switch.spec.js failed ~1 in 20 under load). It also saves a sw.js fetch.
+  if (reg.active && !sw.controller) checkForUpdate('load');
+  doc?.addEventListener?.('visibilitychange', () => {
+    if (doc.visibilityState === 'visible') checkForUpdate('back in view', { throttled: true });
   });
+  win?.addEventListener?.('pageshow', (e) => { if (e?.persisted) checkForUpdate('restored', { throttled: true }); });
+  win?.addEventListener?.('online', () => checkForUpdate('online', { throttled: true }));
+  if (checkEveryMs > 0) {
+    setRepeat?.(() => { if (!doc || doc.visibilityState === 'visible') checkForUpdate('hourly'); }, checkEveryMs);
+  }
 
   return reg;
 }

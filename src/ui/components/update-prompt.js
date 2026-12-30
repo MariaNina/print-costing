@@ -10,8 +10,19 @@ export const UPDATE_TEXT = Object.freeze({
   later: 'Later',
 });
 
+/**
+ * Only one SweetAlert2 popup can show at a time and a new one replaces the old. Waits until no
+ * other popup (a confirm dialog, a toast) is open, so the prompt neither closes one nor is
+ * closed right away by it. No time limit on purpose: a dialog left open for the whole visit just
+ * keeps the prompt pending, which is safe (nothing reloads); the next visit offers it again.
+ */
+export async function waitForNoPopup({ isVisible = () => Boolean(Popup.isVisible?.()), pollMs = 1000, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  while (isVisible()) await wait(pollMs);
+}
+
 /** @returns {Promise<boolean|null>} true = Reload, false = Later, null = closed some other way */
 export async function promptUpdate() {
+  await waitForNoPopup();
   const phone = window.matchMedia('(max-width: 767px)').matches;
   const r = await Popup.fire({
     toast: true,

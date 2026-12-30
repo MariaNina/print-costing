@@ -4,7 +4,7 @@ const fire = vi.fn();
 vi.mock('sweetalert2/dist/sweetalert2.esm.js', () => ({ default: { mixin: () => ({ fire }) } }));
 vi.mock('sweetalert2/dist/sweetalert2.css', () => ({}));
 
-const { promptUpdate, UPDATE_TEXT } = await import('../../../src/ui/components/update-prompt.js');
+const { promptUpdate, UPDATE_TEXT, waitForNoPopup } = await import('../../../src/ui/components/update-prompt.js');
 
 describe('update prompt (DEF-002)', () => {
   beforeEach(() => {
@@ -29,5 +29,13 @@ describe('update prompt (DEF-002)', () => {
     expect(await promptUpdate()).toBe(false);
     fire.mockResolvedValueOnce({ isDismissed: true, dismiss: 'close' });
     expect(await promptUpdate()).toBeNull();
+  });
+
+  it('waits until no other popup is open before showing (never replaces a dialog)', async () => {
+    const seen = [true, true, false];
+    const wait = vi.fn(async () => {});
+    await waitForNoPopup({ isVisible: () => seen.shift(), wait, pollMs: 5 });
+    expect(wait).toHaveBeenCalledTimes(2);
+    expect(wait).toHaveBeenCalledWith(5);
   });
 });

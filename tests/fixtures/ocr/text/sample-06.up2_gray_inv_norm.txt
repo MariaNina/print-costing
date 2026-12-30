@@ -1,0 +1,12 @@
+Filament                     Model
+1                    3274m 9921g
+un 2                          1576 m 47.78 g
+3                    801m 24269
+Total                   5651m 171.25g
+Total cost: 2.74
+Time Estimation
+Plate 1                              1h29m
+Plate 2                          46m18s
+Plate 3                          29m7s
+Plate 4                              2h29m
+Total                                     5h13m

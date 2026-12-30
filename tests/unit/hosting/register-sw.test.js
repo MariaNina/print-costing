@@ -4,7 +4,7 @@ import { registerServiceWorker, removeServiceWorker, swDisabledByControl } from 
 class Emitter {
   constructor() { this.l = {}; }
   addEventListener(t, fn) { (this.l[t] ??= []).push(fn); }
-  emit(t) { for (const fn of this.l[t] ?? []) fn(); }
+  emit(t, e) { for (const fn of this.l[t] ?? []) fn(e); }
 }
 class FakeWorker extends Emitter {
   constructor(state = 'installing') { super(); this.state = state; this.postMessage = vi.fn(); }
@@ -17,7 +17,13 @@ function setup({ controller = true, waiting = null, installing = null, active = 
   const entries = [];
   const log = Object.fromEntries(['debug', 'info', 'warn'].map((lv) => [lv, (c, m) => entries.push(`${lv} ${c} ${m}`)]));
   const reload = vi.fn();
-  return { reg, sw, doc, log, entries, reload, nav: { serviceWorker: sw } };
+  const win = new Emitter();
+  const timers = [];
+  const setTimer = vi.fn((fn, ms) => timers.push({ fn, ms }));
+  const setRepeat = vi.fn((fn, ms) => timers.push({ fn, ms, repeat: true }));
+  const clock = { t: 1_000_000 };
+  const now = () => clock.t;
+  return { reg, sw, doc, log, entries, reload, win, timers, setTimer, setRepeat, clock, now, nav: { serviceWorker: sw } };
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -25,7 +31,7 @@ describe('registerServiceWorker (DEF-002, SEC-13)', () => {
   it('registers sw.js at the base path with the base path as scope; nothing in dev', async () => {
     const s = setup();
     await registerServiceWorker({ ...s, base: '/print-costing/', enabled: true, promptUpdate: async () => false });
-    expect(s.sw.register).toHaveBeenCalledWith('/print-costing/sw.js', { scope: '/print-costing/' });
+    expect(s.sw.register).toHaveBeenCalledWith('/print-costing/sw.js', { scope: '/print-costing/', updateViaCache: 'none' });
     const d = setup();
     expect(await registerServiceWorker({ ...d, base: '/x/', enabled: false, promptUpdate: async () => false })).toBeNull();
     expect(d.sw.register).not.toHaveBeenCalled();
@@ -98,9 +104,11 @@ describe('registerServiceWorker (DEF-002, SEC-13)', () => {
   it('logs "No update available" at DEBUG and warns when registration fails or SW is missing', async () => {
     const s = setup();
     await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate: async () => false });
+    await flush();
+    s.clock.t += 10 * 60 * 1000;
     s.doc.emit('visibilitychange');
     await flush();
-    expect(s.entries).toContain('debug update No update available');
+    expect(s.entries).toContain('debug update No update available (back in view)');
     const f = setup();
     f.sw.register = vi.fn(async () => { throw new Error('blocked'); });
     expect(await registerServiceWorker({ ...f, base: '/p/', enabled: true, promptUpdate: async () => false })).toBeNull();
@@ -108,6 +116,143 @@ describe('registerServiceWorker (DEF-002, SEC-13)', () => {
     const n = setup();
     expect(await registerServiceWorker({ ...n, nav: {}, base: '/p/', enabled: true, promptUpdate: async () => false })).toBeNull();
     expect(n.entries[0]).toMatch(/^warn offline/);
+  });
+});
+
+describe('registerServiceWorker: update checks reach users on an old version', () => {
+  it('checks on load only when no worker controls the page (hard reload), not on the first visit', async () => {
+    const hard = setup({ controller: false });
+    await registerServiceWorker({ ...hard, base: '/p/', enabled: true, promptUpdate: async () => false });
+    expect(hard.reg.update).toHaveBeenCalledTimes(1);
+    // A controlled load is left to the browser's own navigation check: a second update job at the
+    // same moment races it (a skipWaiting worker could stay waiting, sw-kill-switch.spec.js).
+    const s = setup();
+    await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate: async () => false });
+    expect(s.reg.update).not.toHaveBeenCalled();
+    const f = setup({ controller: false, active: null, installing: new FakeWorker('installing') });
+    await registerServiceWorker({ ...f, base: '/p/', enabled: true, promptUpdate: async () => false });
+    expect(f.reg.update).not.toHaveBeenCalled();
+  });
+
+  it("the browser's load check finds a new build: prompt once it is installed", async () => {
+    const s = setup();
+    const next = new FakeWorker('installing');
+    const promptUpdate = vi.fn(async () => true);
+    await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate });
+    s.reg.installing = next; s.reg.emit('updatefound');
+    await flush();
+    s.reg.installing = null; s.reg.waiting = next;
+    next.set('installed');
+    await flush();
+    expect(promptUpdate).toHaveBeenCalledTimes(1);
+    expect(next.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+  });
+
+  it('a worker already waiting at page load is offered once (not again by the load check)', async () => {
+    const waiting = new FakeWorker('installed');
+    const s = setup({ waiting });
+    const promptUpdate = vi.fn(() => new Promise(() => {})); // toast stays open
+    await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate });
+    await flush();
+    expect(promptUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks again on back/forward-cache restore, when back online and every hour while visible', async () => {
+    const s = setup();
+    await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate: async () => false });
+    await flush();
+    s.clock.t += 10 * 60 * 1000;
+    s.win.emit('pageshow', { persisted: false });
+    await flush();
+    expect(s.reg.update).toHaveBeenCalledTimes(0);
+    s.clock.t += 10 * 60 * 1000;
+    s.win.emit('pageshow', { persisted: true });
+    await flush();
+    s.clock.t += 10 * 60 * 1000;
+    s.win.emit('online');
+    await flush();
+    const hourly = s.timers.find((t) => t.repeat);
+    expect(hourly.ms).toBe(60 * 60 * 1000);
+    hourly.fn();
+    await flush();
+    s.doc.visibilityState = 'hidden';
+    hourly.fn(); // hidden tab: no check
+    await flush();
+    expect(s.reg.update).toHaveBeenCalledTimes(3);
+  });
+
+  it('view/online/restore checks keep a 10 min gap; hourly checks do not wait', async () => {
+    const s = setup();
+    await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate: async () => false });
+    await flush();
+    for (let i = 0; i < 5; i++) { s.doc.emit('visibilitychange'); s.win.emit('online'); s.win.emit('pageshow', { persisted: true }); await flush(); }
+    expect(s.reg.update).not.toHaveBeenCalled(); // the browser just checked on load: no fetch
+    s.clock.t += 9 * 60 * 1000 + 59_999;
+    s.doc.emit('visibilitychange'); await flush();
+    expect(s.reg.update).not.toHaveBeenCalled();
+    s.clock.t += 1;
+    s.doc.emit('visibilitychange'); await flush();
+    s.doc.emit('visibilitychange'); await flush();
+    expect(s.reg.update).toHaveBeenCalledTimes(1);
+    s.timers.find((t) => t.repeat).fn(); await flush(); // hourly runs regardless of the gap
+    expect(s.reg.update).toHaveBeenCalledTimes(2);
+    s.doc.emit('visibilitychange'); await flush(); // ...and counts as the latest check
+    expect(s.reg.update).toHaveBeenCalledTimes(2);
+    const hard = setup({ controller: false }); // hard reload: our load check runs and starts the gap
+    await registerServiceWorker({ ...hard, base: '/p/', enabled: true, promptUpdate: async () => false });
+    await flush();
+    hard.doc.emit('visibilitychange'); await flush();
+    expect(hard.reg.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failing install is not retried on every tab switch (each retry would refetch the precache)', async () => {
+    const s = setup();
+    s.reg.update = vi.fn(async () => { const w = new FakeWorker('installing'); s.reg.installing = w; s.reg.emit('updatefound'); s.reg.installing = null; w.set('redundant'); });
+    await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate: async () => false });
+    await flush();
+    for (let i = 0; i < 40; i++) { s.clock.t += 30_000; s.doc.emit('visibilitychange'); await flush(); } // 20 min of tab switching
+    expect(s.reg.update).toHaveBeenCalledTimes(2);
+    expect(s.entries.filter((e) => e.includes('could not be downloaded'))).toHaveLength(2);
+  });
+
+  it('re-offers after a closed prompt stop after 3 per worker', async () => {
+    const waiting = new FakeWorker('installed');
+    const s = setup({ waiting });
+    const promptUpdate = vi.fn(async () => null);
+    await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate });
+    await flush();
+    let fired = 0;
+    for (let i = 0; i < 10; i++) { const t = s.timers.find((x) => !x.repeat); if (!t) break; s.timers.splice(s.timers.indexOf(t), 1); t.fn(); fired++; await flush(); }
+    expect(fired).toBe(3); // no 4th timer: the prompt does not come back every 15 s forever
+    const calls = promptUpdate.mock.calls.length;
+    s.clock.t += 10 * 60 * 1000;
+    s.doc.emit('visibilitychange'); await flush();
+    expect(promptUpdate).toHaveBeenCalledTimes(calls + 1); // the next update check still offers it
+  });
+
+  it('a prompt replaced by another popup is shown again after a short delay', async () => {
+    const waiting = new FakeWorker('installed');
+    const s = setup({ waiting });
+    const promptUpdate = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(true);
+    await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate });
+    await flush();
+    const again = s.timers.find((t) => !t.repeat);
+    expect(again.ms).toBe(15_000);
+    again.fn();
+    await flush();
+    expect(promptUpdate).toHaveBeenCalledTimes(2);
+    expect(waiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+  });
+
+  it('Later is respected by every later check in this page', async () => {
+    const waiting = new FakeWorker('installed');
+    const s = setup({ waiting });
+    const promptUpdate = vi.fn(async () => false);
+    await registerServiceWorker({ ...s, base: '/p/', enabled: true, promptUpdate });
+    await flush();
+    s.win.emit('online'); s.doc.emit('visibilitychange'); s.timers.find((t) => t.repeat).fn();
+    await flush();
+    expect(promptUpdate).toHaveBeenCalledTimes(1);
   });
 });
 
